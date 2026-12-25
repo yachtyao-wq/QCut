@@ -5,7 +5,7 @@ const liveCapture = (() => {
   const same = location.origin === base || location.origin === 'http://localhost:19372'
   const endpoint = (same ? '' : base) + '/api/live'
   const button = $('#liveOpen'), stopButton = $('#liveStop')
-  let state = null, pairing = '', lastFolder = '', lastNotice = ''
+  let state = null, pairing = '', lastFolder = '', lastNotice = '', lastProject = null
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 
   function connect() {
@@ -84,14 +84,20 @@ const liveCapture = (() => {
     stopButton.disabled = !!s?.stopping
     const summary = $('#liveSummary')
     if (s && summary) summary.textContent = status + ' · ' + timecode(s.elapsed) + ' · 已导入 ' + s.next +
-      ' 段 / 已录好 ' + s.count + ' 段' + (s.notice ? '\n' + s.notice : '')
+      ' 段 / 已录好 ' + s.count + ' 段' +
+      (s.directory ? ' · 工程已存 '+s.archived+' 段' : '') +
+      (s.archiveError ? '\n'+s.archiveError : '') + (s.notice ? '\n' + s.notice : '')
   }
   function open() {
+    if (lastProject!==project.id) {
+      lastProject = project.id
+      lastFolder = lastNotice = ''
+    }
     if (state) {
       modal('拉流录制', `<div class="formatNote" id="liveSummary"></div>
         <p>${state.append ? '已完成的分段会追加到 V1 末尾。V1 锁定时只加入素材库。' : '已完成的分段只加入素材库。'}
         可关闭此窗口继续剪辑。导出时暂缓导入，录制会继续。</p>
-        <p class="hint">本机目录<br>${esc(lastFolder)}</p>`,
+        <p class="hint">保存位置<br>${esc(lastFolder)}</p>`,
         '停止录制', () => stop())
       $('dialog .secondary').textContent = '继续剪辑'
       $('dialog .primary').disabled = state.stopping
@@ -108,6 +114,7 @@ const liveCapture = (() => {
         <option value="transcode">兼容转码 · H.264 + AAC</option></select></label>
       <div id="liveFeedback" class="formatNote" aria-live="polite"></div>
       </div><p class="hint">支持 RTMP / RTMPS。原码模式推荐 H.264 + AAC。每段完成后即可剪辑，停止时会保存尾段。分段原件保留在本机，浏览器也会缓存一份。</p>
+      <p class="hint">${disk?.folder ? '自动保存到 '+esc(disk.folder.name)+' / '+recordingSubdir+'，录制服务另保留原件。' : '当前工程未关联文件夹，分段保存在本机录制服务目录。'}</p>
       ${lastFolder ? '<p class="hint">上次录制目录<br>'+esc(lastFolder)+'</p>' : ''}`,
       '开始录制', () => { start(); return false })
     const feedback = $('#liveFeedback')
@@ -140,6 +147,7 @@ const liveCapture = (() => {
         if (!form.isConnected || !dialog.open || project !== app) return
         feedback.textContent = '正在连接本机录制服务…'
       }
+      const directory = await recordingDirectory(disk?.folder)
       const check = await call('check')
       if (!check.available) throw Error('未找到 FFmpeg。请安装 FFmpeg 后重试。')
       if (!form.isConnected || !dialog.open || project !== app) return
@@ -149,9 +157,10 @@ const liveCapture = (() => {
         await call('stop',{session})
         return
       }
-      lastFolder = info.folder
+      lastFolder = (directory ? disk.folder.name+'/'+recordingSubdir+' · 录制服务原件 ' : '')+info.folder
       lastNotice = ''
-      const s = state = {session,append,elapsed:0,next:0,count:0,stopping:false,notice:'',app}
+      const s = state = {session,append,elapsed:0,next:0,count:0,stopping:false,notice:'',app,
+        directory,archived:0,files:new Map(),archiveError:''}
       dialog.close()
       refresh()
       poll(s)
@@ -212,15 +221,34 @@ const liveCapture = (() => {
     return !importing && !exporting && !busy && !timelineDragging &&
       (!dialog.open || !!$('#liveSummary'))
   }
+  // Archiving is independent of timeline updates. During export or dragging,
+  // keep only disk handles for the queued files instead of retaining MP4 blobs.
   async function drain(s) {
+    while (state===s && s.directory && s.archived<s.count) {
+      const index = s.archived
+      const file = await call('segment',{session:s.session,index})
+      try {
+        const handle = await archiveSegment(s.directory,file)
+        s.files.set(index,handle)
+        s.archived++
+        refresh()
+      } catch (e) {
+        s.archiveError = '工程文件夹写入失败，请从录制服务目录取回未同步的分段。'+e.message
+        s.directory = null
+        toast(s.archiveError)
+      }
+    }
     while (state === s && s.next < s.count && readyForImport()) {
       if (!s.pending) {
-        const file = await call('segment',{session:s.session,index:s.next})
+        const handle = s.files.get(s.next)
+        const saved = handle && await handle.getFile().catch(()=>null)
+        const file = saved || await call('segment',{session:s.session,index:s.next})
         if (project !== s.app) return
-        s.pending = await loadFile(file)
+        s.pending = await loadFile(file,true,saved ? 'recording' : null)
       }
       if (!readyForImport() || project !== s.app) return
       appendSegment(s,s.pending)
+      s.files.delete(s.next)
       s.pending = null
       s.next++
       refresh()
@@ -229,6 +257,8 @@ const liveCapture = (() => {
   function finish(s,message) {
     if (state !== s) return
     state = null
+    if (s.archiveError) message = [message,s.archiveError].filter(Boolean).join(' ')
+    if (saving) persist()
     lastNotice = message || ('录制结束，已导入 ' + s.next + ' 个分段。')
     refresh()
     if ($('#liveSummary')) dialog.close()

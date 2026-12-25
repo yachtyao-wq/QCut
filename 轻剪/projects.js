@@ -20,14 +20,16 @@ function transactionDone(t) {
     t.onabort = () => reject(t.error || Error('保存失败'))
   })
 }
-function manifest(p) {
-  const assets = p.assetIds.map(id => {
+function describeAssets(p) {
+  return p.assetIds.map(id => {
     const m = media.get(id)
     if (!m) throw Error('素材丢失，请检查素材库')
     return m.sample ? { id, sample: true } :
-      { id, name: m.name, size: m.file.size, modified: m.file.lastModified, kind: m.kind }
+      { id, name: m.name, size: m.file.size, modified: m.file.lastModified, kind: m.kind, local:m.local }
   })
-  return JSON.stringify({ format: 'qingjian', version: 1, project: p, assets })
+}
+function manifest(p) {
+  return JSON.stringify({ format: 'qingjian', version: 1, project: p, assets:describeAssets(p) })
 }
 async function writeDisk(link, data, id) {
   if (await link.handle.queryPermission({ mode: 'readwrite' }) !== 'granted')
@@ -54,12 +56,14 @@ function persist(writeFile = true) {
   if (!project) return writes
   const p = project, link = disk, seq = ++revision
   p.pos = now
+  p.zoom = +zoom.value
+  p.snapping = snapping
   p.updated = Date.now()
   $('#saved').textContent = '正在保存'
   let local = Promise.resolve(false)
   if (db) {
     const tx = db.transaction(['projects','settings'], 'readwrite')
-    tx.objectStore('projects').put(p)
+    tx.objectStore('projects').put({...p,mediaIndex:describeAssets(p)})
     tx.objectStore('settings').put(p.id, 'last')
     local = transactionDone(tx).then(() => true, () => false)
   }
@@ -77,7 +81,7 @@ function persist(writeFile = true) {
       status.textContent = failure ? (ok ? '草稿已存 · 文件未同步' : '保存失败') :
         !ok ? (payload ? '工程已写入 · 无本地草稿' : '本机草稿未保存') :
         link ? '已自动保存 · 工程文件' : '已自动保存 · 本机'
-      status.title = failure?.message || link?.handle.name || '历史项目保存在当前浏览器'
+      status.title = failure?.message || projectLocation(link) || '历史项目保存在当前浏览器'
       status.classList.toggle('failed', !!failure || !ok)
       if (failure) toast(failure.message)
     }
@@ -119,12 +123,14 @@ function releaseProject() {
 }
 async function openProject(p, link = null, supplied = new Map()) {
   const items = []
+  const index = new Map(p.mediaIndex?.map(a=>[a.id,a]))
   for (const id of p.assetIds) {
     if (p.demo && sample.some(s => s[0] === id)) continue
-    const m = supplied.get(id) || (db && await request(store('media').get(id)))
-    if (!m) throw Error('本机素材缺失。请打开工程文件并重新关联原片。')
+    const m = supplied.get(id) || await cachedAsset(id,index.get(id),link?.folder)
+    if (!m) throw new DOMException('本机素材缺失，请从启动页打开工程文件夹以恢复素材。','NotFoundError')
     items.push(m)
   }
+  delete p.mediaIndex
   releaseProject()
   if (p.demo) initSample()
   for (const m of items) media.set(m.id, { ...m, url: URL.createObjectURL(m.file) })
@@ -139,12 +145,15 @@ async function openProject(p, link = null, supplied = new Map()) {
   selected = p.clips[0]?.id
   now = clamp(p.pos, 0, duration())
   tab = propTab = 0
+  snapping = p.snapping!==false
+  $('#snap').classList.toggle('active',snapping)
   $('#zoom').value = 0
   home.hidden = true
   document.body.classList.remove('atHome')
   viewport.scrollLeft = 0
   fitScale()
   render()
+  if (p.zoom) { zoom.value = p.zoom; timeline() }
   follow()
   await persist(false)
   if (link && await link.handle.queryPermission({mode:'readwrite'}).catch(()=>'denied') !== 'granted') {
@@ -227,41 +236,182 @@ function drawHistory() {
     }))
   }
 }
+// Keep directory capabilities in IndexedDB only. A project JSON file can
+// never specify a write destination on this computer.
+const recordingSubdir = '录制素材'
+const rootKey = 'projectRoot'
+let projectRoot = null
+function safeProjectName(name) {
+  const value = name.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/[ .]+$/g,'') || '未命名项目'
+  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(value) ? '_'+value : value
+}
+async function chooseRoot(change) {
+  if (!change && projectRoot) {
+    if (await projectRoot.requestPermission({mode:'readwrite'})==='granted') return projectRoot
+    throw Error('保存位置未授权，请重新新建并勾选「更换位置」')
+  }
+  return window.showDirectoryPicker({id:'qcut-projects',mode:'readwrite'})
+}
+async function createFolderLink(parent,name) {
+  async function create() {
+    const base = safeProjectName(name)
+    for (let i=1;i<=10000;i++) {
+      const label = i===1 ? base : base+' ('+i+')'
+      try {
+        await parent.getDirectoryHandle(label)
+        continue
+      } catch (e) {
+        if (e.name==='TypeMismatchError') continue
+        if (e.name!=='NotFoundError') throw e
+      }
+      const folder = await parent.getDirectoryHandle(label,{create:true})
+      await folder.getDirectoryHandle(recordingSubdir,{create:true})
+      await folder.getDirectoryHandle(importSubdir,{create:true})
+      const handle = await folder.getFileHandle(label+'.qjian',{create:true})
+      const link = await linkFor(handle)
+      if (link.size) continue
+      projectRoot = parent
+      if (db) await request(store('settings','readwrite').put(parent,rootKey)).catch(()=>{})
+      return {...link,folder}
+    }
+    throw Error('同名工程过多，请更换名称')
+  }
+  return navigator.locks ? navigator.locks.request('qcut-create-project',create) : create()
+}
+function projectLocation(link) {
+  return link?.folder ? link.folder.name+'/'+link.handle.name : link?.handle.name
+}
+async function recordingDirectory(folder) {
+  if (!folder) return null
+  if (await folder.queryPermission({mode:'readwrite'})!=='granted')
+    throw Error('请先点击「保存工程」重新授权工程文件夹，再开始录制。')
+  return folder.getDirectoryHandle(recordingSubdir,{create:true})
+}
+async function archiveSegment(directory,file) {
+  if (!directory) return
+  if (!/^[a-z0-9_-]+\.mp4$/i.test(file.name)) throw Error('录制分段名称无效')
+  return copyFileOnce(directory,file)
+}
+async function copyFileOnce(directory,file) {
+  try {
+    await directory.getFileHandle(file.name)
+    throw Error('目录中已有同名文件，已保留原文件。')
+  } catch (e) {
+    if (e.name!=='NotFoundError') throw e
+  }
+  const handle = await directory.getFileHandle(file.name,{create:true})
+  if ((await handle.getFile()).size) throw Error('文件名冲突')
+  const stream = await handle.createWritable()
+  try {
+    await stream.write(file)
+    await stream.close()
+    return handle
+  } catch (e) {
+    await stream.abort().catch(()=>{})
+    throw e
+  }
+}
+
+const importSubdir = '导入素材'
+async function copyImported(folder,m) {
+  const directory = await folder.getDirectoryHandle(importSubdir,{create:true})
+  const key = uid()
+  const bucket = await directory.getDirectoryHandle(key,{create:true})
+  const handle = await copyFileOnce(bucket,m.file)
+  return {key,handle}
+}
+async function projectAsset(folder,a) {
+  if (!folder || !a || a.sample || !a.name || /[/\\\x00]/.test(a.name)) return null
+  try {
+    let directory
+    if (a.local==='recording' || (!a.local && a.kind==='video')) {
+      if (!/^[a-z0-9_-]+\.mp4$/i.test(a.name)) return null
+      directory = await folder.getDirectoryHandle(recordingSubdir)
+    } else if (typeof a.local==='string' && /^[a-z0-9]{1,16}$/.test(a.local)) {
+      const imports = await folder.getDirectoryHandle(importSubdir)
+      directory = await imports.getDirectoryHandle(a.local)
+    } else return null
+    const handle = await directory.getFileHandle(a.name)
+    const f = await handle.getFile()
+    if (f.size===a.size && f.type.startsWith(a.kind+'/')) return f
+  } catch { /* Missing or inaccessible project copy. Try cached media next. */ }
+  return null
+}
+async function knownProjectFolder(handle) {
+  if (!handle || !projectRoot) return
+  try {
+    const parts = await projectRoot.resolve(handle)
+    if (parts?.length===2) return await projectRoot.getDirectoryHandle(parts[0])
+  } catch { /* A file picker grant may only cover the file. */ }
+}
+async function cachedAsset(id,descriptor,folder) {
+  const m = db && await request(store('media').get(id))
+  if (m && (!descriptor || (m.name===descriptor.name && m.kind===descriptor.kind &&
+      m.file.size===descriptor.size && m.file.lastModified===descriptor.modified))) {
+    try {
+      await m.file.slice(0,1).arrayBuffer()
+      return descriptor?.local ? {...m,local:descriptor.local} : m
+    } catch { /* A previously imported file may have moved. */ }
+  }
+  const file = await projectAsset(folder,descriptor)
+  if (!file) return null
+  const restored = await loadFile(file,false)
+  URL.revokeObjectURL(restored.url)
+  delete restored.url
+  restored.id = id
+  restored.local = descriptor.local
+  return restored
+}
+
 function nameDialog(create) {
+  const folders = !!window.showDirectoryPicker
+  const label = folders ? '新建工程文件夹，自动保存导入和录制素材' :
+    (window.showSaveFilePicker ? '创建 .qjian 工程文件并自动同步' : '下载 .qjian 初始工程副本')
+  const place = folders ? (projectRoot ?
+    '<div class="row"><span class="hint">保存到「'+esc(projectRoot.name || '已授权目录')+'」</span><label><input type="checkbox" id="changeRoot"> 更换位置</label></div>' :
+    '<p>点击创建后，请选择存放工程的上级文件夹。以后会沿用这个位置。</p>') :
+    '<p>此浏览器无法创建本机工程文件夹，请使用桌面版 Chrome 或 Edge。</p>'
   modal(create ? '新建项目' : '重命名项目',
     '<input type="text" aria-label="项目名称" maxlength="50" value="' + (create ? '未命名项目' : esc(project.name)) +
-    '">' + (create ? '<p>编辑时自动保存到本机历史项目。</p>' +
-      '<label class="row"><input type="checkbox" id="matchFirst" checked>跟随首个视频的画幅、分辨率和帧率</label>' +
-      '<label class="row"><input type="checkbox" id="alsoFile" checked>' +
-      (window.showSaveFilePicker ? '创建 .qjian 工程文件并自动同步' : '下载 .qjian 初始工程副本') + '</label>' : ''),
+    '">' + (create ? '<label class="row"><input type="checkbox" id="matchFirst" checked>跟随首个视频的画幅、分辨率和帧率</label>' +
+      '<label class="row"><input type="checkbox" id="alsoFile" checked>'+label+'</label>' +
+      '<div id="projectLocation">'+place+'</div><p id="draftOnly" hidden>仅保留浏览器草稿，录制原件保存在本机录制服务目录。</p>' : ''),
     create ? '创建' : '确定', () => {
       const name = $('dialog input').value.trim()
       if (!name) return false
-      if (create) {
-        const also = $('#alsoFile').checked, autoMatch = $('#matchFirst').checked
-        // Ask within the click event. Awaiting a draft write first can lose
-        // browser user activation, especially when switching large projects.
-        const picker = also && window.showSaveFilePicker
-          ? chooseDestination(name).catch(error => ({ error })) : null
-        navigate(async () => {
-          const destination = await picker
-          await openProject({ ...blank(name), autoMatch })
-          if (destination?.error) {
-            const cancelled = destination.error.name === 'AbortError'
-            toast(cancelled ? '已取消选址，暂存为本机草稿。可点击「保存工程」选择位置' :
-              '暂存为本机草稿。请点击「保存工程」重试或下载工程副本')
-          } else if (destination) {
-            disk = destination
-            await persist()
-            if (!$('#saved').classList.contains('failed')) toast('工程已创建，后续编辑将自动同步')
-          } else if (also) await saveToDisk(true, true)
-        })
-      } else {
+      if (!create) {
         project.name = name
         render()
         save()
+        return
       }
+      if (busy || importing || exporting || liveCapture.active) return toast('请先完成当前操作并停止录制')
+      const also = $('#alsoFile').checked, autoMatch = $('#matchFirst').checked
+      // Invoke the picker before awaiting draft writes, while the click is active.
+      const picker = also && (folders ? chooseRoot($('#changeRoot')?.checked) :
+        window.showSaveFilePicker ? chooseDestination(name) : null)
+      const result = picker && picker.catch(error=>({error}))
+      navigate(async () => {
+        let destination = await result
+        if (destination?.error) {
+          if (destination.error.name==='AbortError') return toast('已取消创建项目')
+          throw Error('无法使用该保存位置，请重新选择可写的文件夹')
+        }
+        if (destination && folders) {
+          try { destination = await createFolderLink(destination,name) }
+          catch { throw Error('无法创建工程文件夹，请检查磁盘空间和权限，或更换保存位置') }
+        }
+        await openProject({ ...blank(name), autoMatch },destination || null)
+        if (destination) {
+          await persist()
+          if (!$('#saved').classList.contains('failed')) toast('工程已创建 · '+projectLocation(destination))
+        } else if (also) await saveToDisk(true, true)
+      })
     })
+  if (create) $('#alsoFile').onchange = e=>{
+    $('#projectLocation').hidden = !e.target.checked
+    $('#draftOnly').hidden = e.target.checked
+  }
   $('dialog input').select()
   $('dialog input').onkeydown = e => {
     if (e.key === 'Enter' && !e.isComposing) $('dialog .primary').click()
@@ -279,13 +429,15 @@ $('#project').onclick = () => menu($('#project'), [
   ['folder-open', '打开工程文件', () => openDisk()],
   ['ratio', '工程设置', () => projectSettings()],
   ['save', '保存工程', () => saveToDisk()],
-  ['save', '工程另存为…', () => saveToDisk(true)],
+  ['save', window.showDirectoryPicker ? '另存到新工程文件夹…' : '工程另存为…', () => saveToDisk(true)],
   ['download', '下载工程副本', () => saveToDisk(false,true)],
   ['pencil-line', '重命名', () => nameDialog(false)],
   ['film', '新建示例项目', $('#demo').onclick],
 ])
 $('#saveFile').onclick = () => saveToDisk()
 $('#openFile').onclick = () => openDisk()
+$('#openFolder').hidden = !window.showDirectoryPicker
+$('#openFolder').onclick = () => openDisk(true)
 
 // Disk files contain edit decisions, not copies of the potentially multi-GB media.
 async function linkFor(handle) {
@@ -305,6 +457,29 @@ async function saveToDisk(asNew = false, downloadOnly = false) {
   const p = project
   const name = projectFilename(p.name)
   try {
+    if (!downloadOnly && window.showDirectoryPicker && (asNew || !disk)) {
+      if (liveCapture.active || busy) return toast('请先停止录制并等待当前操作完成')
+      const picker = chooseRoot(true).catch(error=>({error}))
+      return navigate(async ()=>{
+        const parent = await picker
+        if (parent.error) throw parent.error
+        const link = await createFolderLink(parent,p.name)
+        const copies = new Map()
+        for (const id of p.assetIds) {
+          const m = media.get(id)
+          if (m.sample) continue
+          toast('正在保存素材 · '+m.name)
+          if (m.local==='recording') {
+            await archiveSegment(await recordingDirectory(link.folder),m.file)
+            copies.set(m,'recording')
+          } else copies.set(m,(await copyImported(link.folder,m)).key)
+        }
+        for (const [m,key] of copies) m.local = key
+        disk = link
+        await persist()
+        if (!$('#saved').classList.contains('failed')) toast('已保存到 '+projectLocation(link))
+      })
+    }
     if (downloadOnly || !window.showSaveFilePicker) {
       const a = document.createElement('a')
       a.href = URL.createObjectURL(new Blob([manifest(p)], {type:'application/json'}))
@@ -316,7 +491,7 @@ async function saveToDisk(asNew = false, downloadOnly = false) {
     }
     let link = disk
     if (!asNew && link) {
-      if (await link.handle.requestPermission({mode:'readwrite'}) !== 'granted')
+      if (await (link.folder || link.handle).requestPermission({mode:'readwrite'}) !== 'granted')
         return toast('文件未授权，仍保留本机草稿')
     } else {
       link = await chooseDestination(p.name)
@@ -351,6 +526,12 @@ function decodeProject(data) {
   const draft = blank(p.name.slice(0,50), !!p.demo)
   draft.pos = p.pos
   draft.rippleDelete = p.rippleDelete === true
+  draft.snapping = p.snapping!==false
+  draft.zoom = Number.isFinite(p.zoom) ? clamp(p.zoom,-30,300) : 0
+  if (p.output && typeof p.output==='object') {
+    draft.output = Object.fromEntries(outputFields.filter(k=>typeof p.output[k]==='string' &&
+      p.output[k].length<=32).map(k=>[k,p.output[k]]))
+  }
   if (p.fps != null && !rates.includes(p.fps)) invalid()
   if (p.size != null && !validSize(p.size, p.ratio)) invalid()
   Object.assign(draft, { ratio: p.ratio, fps: p.fps, size: p.size, autoMatch: p.autoMatch })
@@ -405,11 +586,34 @@ function relinkFiles(missing) {
     dialog.onclose = () => { dialog.onclose = cleanup; cleanup(); resolve([]) }
   })
 }
-async function openDisk() {
+async function grantProjectFolder(handle) {
+  const folder = await new Promise(resolve=>{
+    modal('授权读取工程素材','<p>浏览器目前只能读取工程文件。请选择「'+esc(handle.name)+
+      '」所在的文件夹，即可自动加载其中的导入和录制素材。</p>', '选择工程文件夹', ()=>{
+      dialog.onclose = cleanup
+      resolve(window.showDirectoryPicker({id:'qcut-open',mode:'readwrite',startIn:handle}))
+    })
+    const cleanup = dialog.onclose
+    dialog.onclose = ()=>{ dialog.onclose = cleanup; cleanup(); resolve(null) }
+  })
+  if (!folder) return null
+  const path = await folder.resolve(handle)
+  if (path?.length!==1) throw Error('请选择所打开的 .qjian 文件所在的工程文件夹')
+  return folder
+}
+async function openDisk(byFolder = false) {
   if (importing || exporting || busy) return
   try {
-    let file, handle
-    if (window.showOpenFilePicker) {
+    let file, handle, folder
+    if (byFolder) {
+      folder = await window.showDirectoryPicker({id:'qcut-open',mode:'readwrite'})
+      const entries = []
+      for await (const item of folder.values())
+        if (item.kind==='file' && item.name.toLowerCase().endsWith('.qjian')) entries.push(item)
+      handle = entries.find(f=>f.name===folder.name+'.qjian') || (entries.length===1 && entries[0])
+      if (!handle) return toast('请选取包含一个 .qjian 文件的工程文件夹')
+      file = await handle.getFile()
+    } else if (window.showOpenFilePicker) {
       try {
         ;[handle] = await window.showOpenFilePicker(fileOptions)
         file = await handle.getFile()
@@ -422,8 +626,10 @@ async function openDisk() {
     if (!file.name.toLowerCase().endsWith('.qjian')) throw Error('请选择 .qjian 工程文件')
     if (file.size > 32 * 1024 * 1024) throw Error('请打开 .qjian 工程文件')
     const {draft, assets} = decodeProject(JSON.parse(await file.text()))
+    const chosenFile = handle
     if (handle && await handle.requestPermission({mode:'readwrite'}).catch(()=>'denied') !== 'granted') handle = null
-    const link = handle ? { handle, modified:file.lastModified, size:file.size } : null
+    if (!folder) folder = await knownProjectFolder(handle)
+    const link = handle ? { handle, folder, modified:file.lastModified, size:file.size } : null
     await navigate(async () => {
       // Reopening the same linked file should neither duplicate GBs of media
       // nor replace a local draft that may have edits awaiting permission.
@@ -431,10 +637,19 @@ async function openDisk() {
         for (const saved of await request(store('projects').getAll())) {
           const prior = await request(store('settings').get(diskKey(saved.id)))
           if (!prior || !await prior.handle.isSameEntry(handle)) continue
+          if (!folder && prior.folder && (await prior.folder.resolve(handle).catch(()=>null))?.length===1) link.folder = folder = prior.folder
           const latest = await handle.getFile()
           if (prior.modified === latest.lastModified && prior.size === latest.size) {
-            await openProject(saved, prior)
-            return
+            if (prior.folder || folder) {
+              prior.folder = folder
+              await request(store('settings','readwrite').put(prior,diskKey(saved.id)))
+            }
+            try {
+              await openProject(saved, prior)
+              return
+            } catch (e) {
+              if (e.name!=='NotFoundError') throw e
+            }
           }
           // External edits: import a new copy. The older draft retains conflict protection.
         }
@@ -442,9 +657,22 @@ async function openDisk() {
       const items = new Map(), missing = [], mapping = new Map()
       for (const a of assets) {
         if (a.sample) { mapping.set(a.id,a.id); continue }
-        const m = db && await request(store('media').get(a.id))
-        if (m && m.file.name === a.name && m.file.size === a.size) items.set(a.id,m)
+        const m = await cachedAsset(a.id,a,folder)
+        if (m) items.set(a.id,m)
         else missing.push(a)
+      }
+      if (chosenFile && window.showDirectoryPicker && missing.some(a=>a.local) &&
+          (!folder || await folder.queryPermission()!=='granted')) {
+        folder = await grantProjectFolder(chosenFile)
+        if (!folder) return
+        if (link) link.folder = folder
+        for (const a of missing.slice()) {
+          const m = await cachedAsset(a.id,a,folder)
+          if (m) {
+            items.set(a.id,m)
+            missing.splice(missing.indexOf(a),1)
+          }
+        }
       }
       const files = missing.length ? await relinkFiles(missing) : []
       if (missing.length && !files.length) return
@@ -458,6 +686,7 @@ async function openDisk() {
         const m = await loadFile(f, false)
         URL.revokeObjectURL(m.url)
         delete m.url
+        if (folder) m.local = (await copyImported(folder,m)).key
         items.set(a.id,m)
       }
       // A disk import owns its draft and media IDs, independent of other local drafts.
@@ -475,6 +704,7 @@ async function openDisk() {
         await transactionDone(tx)
       }
       await openProject(draft, link, supplied)
+      if (link && folder && matches.length) await persist()
       if (link && db) await request(store('settings','readwrite').put(link,diskKey(draft.id)))
       else toast('已打开副本，编辑将自动保存到本机历史项目')
     })
@@ -490,6 +720,7 @@ async function init() {
       req.result.createObjectStore('settings')
     }
     db = await request(req)
+    projectRoot = await request(store('settings').get(rootKey)).catch(()=>null)
     await showHome()
   } catch (e) {
     console.warn(e)

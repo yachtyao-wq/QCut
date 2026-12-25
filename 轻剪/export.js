@@ -425,6 +425,7 @@ async function startExport(options, name) {
   }
 }
 
+const outputFields = ['container','codec','quality','outputFPS','widthPx','heightPx','bitrateMode','acceleration','mbps']
 function exportDialog() {
   if (importing) return toast('请等待素材导入完成')
   let options, revision = 0
@@ -450,6 +451,18 @@ function exportDialog() {
   const form = $('#exportForm'), note = $('#exportInfo'), submit = $('dialog .primary')
   const format = $('#container'), codec = $('#codec'), res = $('#quality'), mode = $('#bitrateMode')
   const accel = $('#acceleration')
+  const stored = project.output
+  let fixedFPS = !!stored?.outputFPS
+  if (stored) {
+    for (const key of outputFields) {
+      const control = $('#'+key)
+      if (key==='codec') codec.innerHTML = choices(videoFormats[format.value],'')
+      if (control.tagName==='SELECT') {
+        if ([...control.options].some(option=>option.value===stored[key])) control.value = stored[key]
+      } else if (Number.isFinite(+stored[key]) && +stored[key]>=+control.min && +stored[key]<=+control.max)
+        control.value = stored[key]
+    }
+  }
   function message(text,error = false) {
     note.textContent = text
     note.classList.toggle('invalid',error)
@@ -471,6 +484,12 @@ function exportDialog() {
     if (!validSize(size)) return message(sizeHelp,true)
     if (mode.value === 'custom' && (!$('#mbps').validity.valid || !+$('#mbps').value))
       return message('请输入 0.1 到 300 Mbps 的码率。',true)
+    if (e) {
+      project.output = Object.fromEntries(outputFields.map(key=>[key,$('#'+key).value]))
+      if (e.target.id==='outputFPS') fixedFPS = true
+      if (!fixedFPS) delete project.output.outputFPS
+      save()
+    }
     const fps = +$('#outputFPS').value, webm = format.value === 'webm'
     if (!window.VideoEncoder) return message('此页面无法使用视频编码器，请用新版桌面浏览器打开本地文件或 HTTPS 网站。',true)
     message('正在检测本机编码能力…')

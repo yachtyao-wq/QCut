@@ -822,7 +822,7 @@ function thumbnail(el, width = 384) {
   thumb.getContext('2d').drawImage(el, 0, 0, thumb.width, thumb.height)
   return thumb.toDataURL('image/jpeg', 0.8)
 }
-async function loadFile(file, cache = true) {
+async function loadFile(file, cache = true, local = null) {
   const kind = file.type.split('/')[0]
   if (!['video', 'audio', 'image'].includes(kind)) throw Error('格式不支持')
   const m = { id: uid(), name: file.name, kind, file, url: URL.createObjectURL(file) }
@@ -848,6 +848,15 @@ async function loadFile(file, cache = true) {
       el.removeAttribute('src')
       el.load()
     }
+    if (local==='import' && disk?.folder) {
+      try {
+        const {key,handle} = await copyImported(disk.folder,m)
+        m.local = key
+        m.file = await handle.getFile()
+        URL.revokeObjectURL(m.url)
+        m.url = URL.createObjectURL(m.file)
+      } catch { throw Error('无法保存到工程文件夹，请检查磁盘空间，点击「保存工程」授权后重试') }
+    } else if (local==='recording') m.local = local
     if (db && cache) {
       const { url, ...record } = m
       const transaction = db.transaction('media', 'readwrite')
@@ -881,7 +890,7 @@ async function importFiles(files, track, position) {
   for (const f of files) {
     try {
       toast('正在导入 ' + f.name)
-      const m = await loadFile(f)
+      const m = await loadFile(f,true,'import')
       if (project !== dest) {
         URL.revokeObjectURL(m.url)
         break
@@ -1021,7 +1030,7 @@ function inspector() {
     const tracks = new Set(clipSelection.targets().map(item=>item.track))
     panel.innerHTML = `<nav><button class="active">多选片段</button></nav>
       <div class="scroll mediaSelection"><strong>已选 ${count} 个片段</strong>
-      <p class="hint">涉及 ${tracks.size} 条轨道。按住 ⌘ / Ctrl 可增减选择，按住 Shift 可在同轨连选。</p>
+      <p class="hint">涉及 ${tracks.size} 条轨道。拖动任一选中片段可整体移动，保持相对时间不变。按住 ⌘ / Ctrl 可增减选择。</p>
       <div class="row"><button class="secondary" data-clear>取消选择</button>
         <button class="danger" data-remove>删除所选</button></div></div>`
     panel.querySelector('[data-clear]').onclick = clipSelection.clear
@@ -1577,6 +1586,7 @@ function zoomAt(value, cursor, center = false) {
   const prior = xAt(anchor) - viewport.scrollLeft
   const position = center || prior < 0 || prior > width ? width / 2 : prior
   zoom.value = value
+  save()
   timeline()
   viewport.scrollLeft = xAt(anchor) - position
   ruler()
@@ -1598,6 +1608,7 @@ $('#fit').onclick = () => {
   fitScale()
   zoom.value = 0
   viewport.scrollLeft = 0
+  save()
   timeline()
 }
 viewport.addEventListener('wheel', e => {
@@ -1608,12 +1619,13 @@ viewport.addEventListener('wheel', e => {
 }, {passive:false})
 $('#snap').onclick = () => {
   snapping = !snapping
+  save()
   $('#snap').classList.toggle('active', snapping)
   toast(snapping ? '已开启磁吸对齐' : '已关闭磁吸对齐')
 }
 function snap(t, ignore, len = 0) {
   if (!snapping) return round(t)
-  const points = [0, now, ...project.clips.filter((c) => c.id !== ignore).flatMap((c) => [c.start, end(c)])]
+  const points = [0, now, ...project.clips.filter(c => ignore instanceof Set ? !ignore.has(c.id) : c.id !== ignore).flatMap((c) => [c.start, end(c)])]
   let best = 7 / pixels,
     delta = 0
   for (const p of points)
@@ -1738,6 +1750,7 @@ strip.onpointerdown = (e) => {
     clipSelection.pick(c,e)
     return
   }
+  if (c.track!==2 && clipSelection.count>1 && clipSelection.has(c.id)) return clipSelection.moveGroup(e,c)
   const trim = e.target.classList.contains('trim') ? (e.target.classList.contains('left') ? -1 : 1) : 0
   const before = snapshot(),
     o = { ...c },

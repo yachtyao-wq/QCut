@@ -66,6 +66,89 @@ const clipSelection = (() => {
     refresh()
   }
 
+  // Drag as one rigid selection. Resolve overlaps for the whole set before
+  // updating any clip, so an obstacle on one lane cannot desync other lanes.
+  function moveGroup(e,primary) {
+    const clips = targets()
+    if (clips.some(locked)) return
+    const before = snapshot()
+    const elements = new Map($$('.lane .clip').map(el=>[el.dataset.id,el]))
+    const members = clips.map(c=>({c,start:c.start,stop:end(c),track:c.track,el:elements.get(c.id)}))
+    const lanes = project.tracks.map((_,i)=>laneClips(i).filter(c=>!ids.has(c.id)))
+    const first = Math.min(...members.map(m=>m.start))
+    const origin = primary.start, track = primary.track
+    const sameLane = members.every(m=>m.track===track)
+    const sorted = members.slice().sort((a,b)=>a.start-b.start)
+    let moved = false, lastShift = 0, lastTrack = track
+
+    // If the pointer lands in a blocked range, find its nearest free edge.
+    function resolve(delta,to,dir) {
+      const order = dir>0 ? sorted : reversed
+      while (delta>=-first) {
+        const prev = delta
+        for (const m of order) {
+          const obstacles = lanes[sameLane ? to : m.track]
+          let lo = 0, hi = obstacles.length
+          while (lo<hi) {
+            const mid = (lo+hi)>>1
+            if (end(obstacles[mid])<=round(m.start+delta)) lo=mid+1
+            else hi=mid
+          }
+          const other = obstacles[lo]
+          if (other && other.start<round(m.stop+delta))
+            delta = round(dir>0 ? end(other)-m.start : other.start-m.stop)
+        }
+        if (delta===prev) return delta
+      }
+      return -Infinity
+    }
+    const reversed = sorted.slice().reverse()
+    drag(e,v=>{
+      const dx = v.clientX-e.clientX
+      if (!moved && Math.hypot(dx,v.clientY-e.clientY)<3) return
+      moved = true
+      let to = track
+      if (sameLane) {
+        const lane = $$('.lane').find(el=>{
+          const r = el.getBoundingClientRect()
+          return !el.hidden && v.clientY>=r.top && v.clientY<=r.bottom
+        })
+        const index = lane ? +lane.dataset.track : track
+        if (index!==2 && !project.tracks[index].lock && (index>=3)===(track>=3)) to=index
+      }
+      const desired = Math.max(-first,round(snap(origin+dx/pixels,ids,primary.len)-origin))
+      const right = resolve(desired,to,1)
+      const left = right===desired ? right : resolve(desired,to,-1)
+      const shift = desired-left<=right-desired ? left : right
+      if (shift===lastShift && to===lastTrack) return
+      lastShift = shift
+      lastTrack = to
+      for (const m of members) {
+        m.c.start = round(m.start+shift)
+        m.c.track = sameLane ? to : m.track
+        positionClip(m.el,m.c)
+      }
+      filmstrips()
+      waveforms.refresh()
+      sync()
+    },()=>{
+      if (!moved) {
+        single(primary)
+        selected = primary.id
+        refresh()
+        seek(clamp(tAt(e.clientX),primary.start,end(primary)-.001))
+      } else if (lastShift || lastTrack!==track) {
+        checkpoint(before)
+        now = Math.min(now,duration())
+        timeline()
+        inspector()
+        buttons()
+        sync()
+        save()
+      }
+    })
+  }
+
   function remove(forceRipple=false) {
     const clips = targets()
     if (!clips.length || clips.some(locked)) return
@@ -105,6 +188,6 @@ const clipSelection = (() => {
       ids = new Set(value?.ids)
       anchor = value?.anchor || null
     },
-    single,syncSelection,targets,pick,all,clear,remove,
+    single,syncSelection,targets,pick,all,clear,remove,moveGroup,
   }
 })()

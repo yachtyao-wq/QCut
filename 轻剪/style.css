@@ -1620,3 +1620,9 @@ dialog:has(#fontPicker) { width:min(490px,94vw) }
   .runtimeLinks { gap:6px; width:100% }
   .runtimeLinks a { padding:7px 9px; gap:7px; flex:auto }
 }
+
+/* A multi-selection moves together, so individual trim handles stay hidden. */
+body:has(.mediaSelection) #strip .clip.selected { cursor: grab }
+body:has(.mediaSelection) #strip .clip.selected .trim { display:none }
+#projectLocation .row { justify-content:space-between; flex-wrap:wrap }
+#projectLocation .hint { overflow-wrap:anywhere }
