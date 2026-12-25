@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>央视频轻剪 · 本机录制授权</title>
+<style>
+  body{margin:32px auto;padding:0 26px;max-width:480px;background:#191a1f;color:#e9eaef;font:14px/1.65 system-ui,sans-serif}
+  h1{font-size:20px} p{color:#c3c5cc} strong{display:block;overflow-wrap:anywhere;color:#66eddb}
+  footer{display:flex;justify-content:flex-end;gap:12px;margin-top:24px}
+  button{border:0;padding:9px 20px;border-radius:6px;background:#303136;color:white;cursor:pointer;font:inherit}
+  #allow{background:#38e3cc;color:#081c1a;font-weight:600} button:disabled{opacity:.4}
+</style>
+<h1>允许连接本机录制服务？</h1>
+<strong id="source">请从央视频轻剪的「拉流录制」打开此窗口。</strong>
+<p>允许后，该页面可以在本机启动 FFmpeg 拉流、保存视频和读取录制分段。仅在你主动发起录制且信任该页面时允许。</p>
+<footer><button id="deny">取消</button><button id="allow" disabled>允许连接</button></footer>
+<script>
+'use strict'
+const allow = document.querySelector('#allow')
+const label = document.querySelector('#source')
+document.querySelector('#deny').onclick = () => window.close()
+if (window.opener && window.top === window && location.origin === 'http://127.0.0.1:19372') {
+  window.onmessage = event => {
+    if (event.source !== window.opener || event.data !== 'qj-connect' || !event.ports[0]) return
+    window.onmessage = null
+    const port = event.ports[0]
+    const origin = event.origin === 'file://' ? 'null' : event.origin
+    if (origin !== 'null' && !origin.startsWith('https://')) {
+      label.textContent = '请使用 HTTPS 网站、单文件版或本机入口。'
+      return
+    }
+    label.textContent = origin === 'null' ? '来源无法验证，请确认是你亲自打开的本地文件。' : '请求网站　' + origin
+    allow.disabled = false
+    allow.onclick = async () => {
+      allow.disabled = true
+      try {
+        const r = await fetch('/api/pair', {method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({origin}), redirect:'error'})
+        if (!r.ok) throw Error()
+        port.postMessage((await r.json()).key)
+      } catch {
+        label.textContent = '连接失败，请重新启动本机录制服务。'
+      }
+    }
+  }
+  // Only the ready signal is public. Return the grant through the requesting document's port.
+  window.opener.postMessage('qj-ready','*')
+}
+</script>
+</html>

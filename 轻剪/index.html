@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>if (location.protocol === 'file:') location.replace('央视频轻剪.html')</script>
+<title>央视频轻剪 · 视频编辑器</title>
+<link rel="icon" type="image/png" href="assets/yangshipin.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="atHome">
+<section id="home">
+  <div class="homeWrap">
+    <div class="row homeTop"><div id="homeBrand"></div><div class="spacer"></div><span id="localState">正在读取本机项目…</span></div>
+    <div class="hero">
+      <h1>开始创作</h1>
+      <div class="row">
+        <button id="newProject" class="primary" disabled><i data-icon="plus"></i>新建项目</button>
+        <button id="openFile" class="secondary" disabled><i data-icon="folder-open"></i>打开工程文件</button>
+      </div>
+      <button id="demo" disabled><i data-icon="play"></i>试剪「海岸漫游」</button>
+    </div>
+    <div class="row homeTitle"><h2>历史项目</h2><span id="count"></span><div class="spacer"></div><input id="search" type="search" placeholder="搜索项目名称" aria-label="搜索项目名称"></div>
+    <div id="recent"></div>
+    <p id="homeNote">历史项目自动保存在当前浏览器。另存 .qjian 工程文件后，后续编辑也会写入该文件。请保留原始素材。</p>
+  </div>
+  <input type="file" id="projectFile" accept=".qjian" hidden>
+  <input type="file" id="relink" multiple hidden>
+</section>
+<header>
+  <button class="brand" id="backHome" title="返回启动页"><img class="brandMark" src="assets/yangshipin.png" alt="">央视频轻剪</button>
+  <i class="sep"></i>
+  <button id="project" title="项目菜单"><strong id="name">海岸漫游</strong><i data-icon="chevron-down"></i></button>
+  <span class="saved"><i data-icon="cloud-check"></i><span id="saved">本地草稿</span></span>
+  <div class="spacer"></div>
+  <div class="liveControls">
+    <button id="liveOpen" title="从 RTMP / RTMPS 直播源录制"><i></i><span>拉流录制</span></button>
+    <button id="liveStop" title="停止录制并导入尾段" hidden><i></i>停止</button>
+  </div>
+  <button id="saveFile" title="保存工程文件 (⌘/Ctrl S)"><i data-icon="save"></i><span>保存工程</span></button>
+  <button id="keys"><i data-icon="keyboard"></i>快捷键</button>
+  <i class="sep"></i>
+  <button id="export" class="primary"><i data-icon="upload"></i>导出</button>
+</header>
+<main>
+  <div id="work">
+    <section class="library">
+      <nav id="libNav"></nav>
+      <div id="lib" class="scroll"></div>
+      <input hidden id="files" type="file" multiple accept="video/*,image/*,audio/*">
+    </section>
+    <section id="player">
+      <div class="playerTop"><b>播放器</b><div class="spacer"></div><button id="settings" title="工程设置">工程设置</button><button id="aspect" title="切换画幅"><i data-icon="ratio"></i><span>16:9</span><i data-icon="chevron-down"></i></button></div>
+      <div id="stage"><canvas width="1280" height="720"></canvas></div>
+      <div class="transport">
+        <div class="time"><span id="current"></span><span class="slash">/</span><span id="total"></span></div>
+        <div class="playgroup">
+          <button id="prev" title="上一帧 (←)"><i data-icon="step-back"></i></button>
+          <button id="play" title="播放 / 暂停 (空格)"><i data-icon="play"></i></button>
+          <button id="next" title="下一帧 (→)"><i data-icon="step-forward"></i></button>
+        </div>
+        <div class="spacer"></div>
+        <button id="mute" title="预览静音"><i data-icon="volume-2"></i></button>
+        <button id="full" title="全屏预览"><i data-icon="maximize"></i></button>
+      </div>
+    </section>
+    <section id="inspector"></section>
+  </div>
+  <div id="resize"></div>
+  <section id="timeline">
+    <div class="toolbar">
+      <button id="undo" title="撤销 (⌘/Ctrl Z)"><i data-icon="undo-2"></i></button>
+      <button id="redo" title="重做 (⌘/Ctrl Shift Z)"><i data-icon="redo-2"></i></button>
+      <i class="sep"></i>
+      <button id="split" title="分割 (S)"><i data-icon="scissors"></i></button>
+      <button id="copy" title="复制片段 (⌘/Ctrl D)"><i data-icon="copy-plus"></i></button>
+      <button id="delete" title="删除 (Delete)"><i data-icon="trash-2"></i></button>
+      <i class="sep"></i>
+      <button id="separate" title="分离音频"><i data-icon="audio-lines"></i><span>分离音频</span></button>
+      <button id="addText" title="在播放头处添加字幕 (T)"><i data-icon="captions"></i>添加字幕</button>
+      <div class="spacer"></div>
+      <button id="snap" class="active" title="磁吸对齐"><i data-icon="magnet"></i></button>
+      <i class="sep"></i>
+      <button id="frameZoom" title="逐帧放大 / 返回上次比例 (F)" aria-pressed="false"><i data-icon="film"></i>逐帧</button>
+      <button id="fit" title="适应时间线 (0)"><i data-icon="between-vertical-start"></i></button>
+      <button id="less" title="缩小时间线 (−)"><i data-icon="circle-minus"></i></button>
+      <input id="zoom" type="range" aria-label="时间线缩放" min="-30" max="120" value="0">
+      <button id="more" title="放大时间线 (+)"><i data-icon="circle-plus"></i></button>
+    </div>
+    <div id="tracks">
+      <div id="headers" class="lanes"></div>
+      <div id="viewport"><div id="strip" class="lanes">
+        <div id="ruler"></div>
+        <div class="lane" data-track="2"></div>
+        <div class="lane" data-track="1"></div>
+        <div class="lane" data-track="0"></div>
+        <div class="lane" data-track="3"></div>
+        <div class="lane" data-track="4" hidden></div>
+        <div id="head"><div></div></div>
+      </div></div>
+    </div>
+  </section>
+</main>
+<div id="popup" hidden></div>
+<dialog></dialog>
+<div id="toast" hidden></div>
+<script src="vendor/icons.js"></script>
+<script src="vendor/mp4-muxer.js"></script>
+<script src="vendor/webm-muxer.js"></script>
+<script src="app.js"></script>
+<script src="vendor/clip-reader.js"></script>
+<script src="formats.js"></script>
+<script src="export.js"></script>
+<script src="waveforms.js"></script>
+<script src="captions.js"></script>
+<script src="fonts.js"></script>
+<script src="recordings.js"></script>
+<script src="live.js"></script>
+<script src="projects.js"></script>
+</body>
+</html>
