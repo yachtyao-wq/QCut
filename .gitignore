@@ -1,0 +1,17 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+node_modules/
+.env
+.env.*
+*.pem
+*.key
+*.qjian
+*.zip
+*.tar.gz
+*.pyz
+*.mp4
+!轻剪/assets/*.mp4
+/*.html
+/轻剪/央视频轻剪.html
+/轻剪/轻剪.html
