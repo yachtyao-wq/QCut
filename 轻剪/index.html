@@ -20,6 +20,25 @@
       </div>
       <button id="demo" disabled><i data-icon="play"></i>试剪「海岸漫游」</button>
     </div>
+    <section class="runtimeBox" aria-labelledby="runtimeTitle">
+      <div class="runtimeInfo">
+        <h2 id="runtimeTitle">本机录制环境</h2>
+        <p>首次使用拉流录制，请下载并安装对应版本。普通剪辑和导出可直接使用。</p>
+      </div>
+      <div class="runtimeLinks">
+        <a href="downloads/qcut-windows-x64.zip" download><i data-icon="download"></i><span>Windows<small>64 位 · 49 MB</small></span></a>
+        <a href="downloads/qcut-macos.zip" download><i data-icon="download"></i><span>macOS<small>Apple 芯片 / Intel · 81 MB</small></span></a>
+      </div>
+      <details>
+        <summary>安装与启动说明</summary>
+        <ol>
+          <li>将 ZIP 完整解压到固定目录，保留子文件夹。包内已包含 Python 和 FFmpeg，解压即完成安装。</li>
+          <li>每次录制前，Windows 双击 <b>Start-QCut.cmd</b>，Mac 双击 <b>Start-QCut.command</b>，保持窗口打开。</li>
+          <li>回到网页打开工程，点击「拉流录制」。核对来源后允许连接。停止录制并等尾段导入后，可在服务窗口按 Ctrl + C 退出。</li>
+        </ol>
+        <p>仅运行来自可信来源的安装包。<a href="downloads/SHA256SUMS.txt" download>下载 SHA-256 校验值</a></p>
+      </details>
+    </section>
     <div class="row homeTitle"><h2>历史项目</h2><span id="count"></span><div class="spacer"></div><input id="search" type="search" placeholder="搜索项目名称" aria-label="搜索项目名称"></div>
     <div id="recent"></div>
     <p id="homeNote">历史项目自动保存在当前浏览器。另存 .qjian 工程文件后，后续编辑也会写入该文件。请保留原始素材。</p>
@@ -79,6 +98,7 @@
       <button id="separate" title="分离音频"><i data-icon="audio-lines"></i><span>分离音频</span></button>
       <button id="addText" title="在播放头处添加字幕 (T)"><i data-icon="captions"></i>添加字幕</button>
       <div class="spacer"></div>
+      <button id="rippleDelete" aria-pressed="false" title="删除后自动吸附到本轨前一片段末尾或轨道开头"><span class="switchTrack"></span>删除后吸附</button>
       <button id="snap" class="active" title="磁吸对齐"><i data-icon="magnet"></i></button>
       <i class="sep"></i>
       <button id="frameZoom" title="逐帧放大 / 返回上次比例 (F)" aria-pressed="false"><i data-icon="film"></i>逐帧</button>
@@ -112,6 +132,8 @@
 <script src="formats.js"></script>
 <script src="export.js"></script>
 <script src="waveforms.js"></script>
+<script src="library.js"></script>
+<script src="selection.js"></script>
 <script src="captions.js"></script>
 <script src="fonts.js"></script>
 <script src="recordings.js"></script>

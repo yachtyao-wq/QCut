@@ -21,3 +21,7 @@
 - [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) 5.2.2 用于封装 MP4，许可见 vendor/mp4-muxer-LICENSE。
 - 本版调整了 mp4-muxer 的 MP4 编辑列表和时长写入逻辑，用于抵消 AAC 编码延迟。
 - [Mediabunny 1.66.8](https://www.npmjs.com/package/mediabunny/v/1.66.8) 用于音轨解码、视频参数读取和连续录制分段的无损重封装。vendor/clip-reader.js 为未修改的上游源码经 esbuild 0.27.3 打包的子集，遵循 MPL 2.0，许可见 vendor/mediabunny-LICENSE。[获取对应源码](https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.8.tgz)，解压后见 package/src。
+
+## 本机录制环境
+
+Windows 使用 [Python 嵌入式发行版](https://www.python.org/downloads/release/python-31411/)，macOS 使用 [python-build-standalone](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215)。两者均通过 [imageio-ffmpeg](https://pypi.org/project/imageio-ffmpeg/0.8.2/) 提供独立的 [FFmpeg](https://ffmpeg.org/download.html) 可执行文件。构建时校验下载文件，具体来源和许可文本见各压缩包中的 `licenses/`。

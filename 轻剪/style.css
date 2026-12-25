@@ -1520,7 +1520,7 @@ dialog:has(#matchFirst) { width:min(440px,94vw) }
 }
 
 /* Timeline subtitle selection and shared style controls */
-.trackHead #allCaptions { width:auto; padding:0 4px; font-size:11px; color:var(--mint) }
+.trackHead .trackAll { width:auto; padding:0 4px; font-size:11px; color:var(--mint) }
 .captionPanel { padding:9px 0 14px; border-bottom:1px solid var(--line) }
 .captionSummary { display:flex; align-items:center; gap:4px; margin-bottom:6px; font-size:12px }
 .captionSummary strong { color:#d9dde5; font-weight:500 }
@@ -1535,17 +1535,12 @@ dialog:has(#matchFirst) { width:min(440px,94vw) }
 .field button.mixed { box-shadow:inset 0 -2px #38e3cc88 }
 [data-track="2"] .clip.selected { background:#796335 }
 @media(max-width:1080px) {
-  .trackHead #allCaptions { padding:0 2px }
+  .trackHead .trackAll { padding:0 2px }
   .captionSummary { flex-wrap:wrap; gap:2px }
   .captionSummary button { padding:0 2px; font-size:11px }
 }
-.trackHead:has(#allCaptions) { gap:1px; padding:0 6px 0 12px }
-.trackHead:has(#allCaptions) span { white-space:nowrap; flex:none }
-.trackHead:has(#allCaptions) > svg { margin-right:4px }
+.trackHead:has(.trackAll) span { white-space:nowrap; flex:none }
 #work:has(#lib .captionPanel) #inspector .captionPanel { display:none }
-@media(max-width:1150px) {
-  .trackHead:has(#allCaptions) { padding:0 4px }
-}
 #captionFont { min-width:0; justify-content:space-between }
 #captionFont span, #fontList button, #fontSample { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
 dialog:has(#fontPicker) { width:min(490px,94vw) }
@@ -1558,3 +1553,70 @@ dialog:has(#fontPicker) { width:min(490px,94vw) }
 #fontList button[aria-pressed=true]::before { content:'✓　' }
 #fontSample { background:#111216; border-radius:7px; font-size:26px; line-height:2.6; letter-spacing:.085em; text-align:center; padding:0 12px }
 #fontChoice { color:#b9bdc7; font-size:12px; overflow-wrap:anywhere; text-align:center }
+
+/* Selection and ripple deletion are independent from drag snapping. */
+#allMedia { height:100%; font-size:12px; color:#bfc5cf }
+#allMedia:hover { color:var(--mint) }
+#rippleDelete { gap:6px; font-size:12px; flex:none }
+#rippleDelete[aria-pressed=true] { color:var(--mint); background:#38e3cc12 }
+.switchTrack { width:24px; height:14px; border-radius:10px; background:#525660; padding:2px }
+.switchTrack::after { display:block; content:""; width:10px; height:10px; border-radius:50%; background:#e5e7eb }
+[aria-pressed=true] .switchTrack { background:var(--mint) }
+[aria-pressed=true] .switchTrack::after { transform:translateX(10px); background:#102321 }
+#inspector .mediaSelection { padding:18px 14px }
+.mediaSelection .row { gap:8px; flex-wrap:wrap }
+.mediaSelection [data-remove] { color:#ffabad; background:#472e36 }
+.trackHead:has(.trackAll) { padding:0 5px; gap:1px }
+.trackHead .trackAll { flex:none; height:23px }
+.trackHead button[data-tr] { flex:none; padding:0 }
+.trackHead:has(.trackAll) > svg { margin-right:1px; width:14px }
+@media(max-width:1190px){
+  .trackHead:has(.trackAll) > svg { display:none }
+  .trackHead:has(.trackAll) { padding:0 3px }
+}
+@media(max-width:760px){
+  #headers { width:108px }
+  .trackHead:has(.trackAll) { padding:0 2px; gap:0; flex-wrap:nowrap }
+  .trackHead:has(.trackAll) span { flex:none; min-width:18px }
+  .trackHead .trackAll { padding:0 3px; font-size:10px; height:20px }
+  #rippleDelete { font-size:11px }
+}
+
+/* Batch actions in the current media category. */
+.libTitle { flex-wrap:wrap; min-height:44px; height:auto; gap:3px; padding:6px 0 }
+.libTitle b { font-size:12px; white-space:nowrap }
+.libTitle #assetAll, .libTitle #pickAssets { width:auto; padding:0 4px; font-size:12px; color:var(--mint) }
+#assetBatch { position:sticky; top:0; z-index:4; padding:8px 9px; margin-bottom:12px; border-radius:7px; background:#202e31; border:1px solid #355151 }
+#assetBatch .row { gap:6px; flex-wrap:wrap }
+#assetBatch select { flex:1; min-width:68px; padding:0 3px; font-size:12px }
+#assetBatch button { font-size:12px; height:29px; padding:0 8px }
+#assetNumber { color:var(--mint); font-size:12px }
+#removeAssets { color:#ffb3b6 }
+#lib .asset .pickAsset { top:5px; left:5px; height:20px; width:20px; padding:0; background:#111822ad; border:1px solid #eeffffaf; color:transparent }
+#lib .asset .pickAsset svg { width:15px; height:15px }
+#lib.choosing .asset .pickAsset { display:flex }
+#lib.choosing .asset :is(.kind,.plus,.options,.preview),.asset:hover .thumb .kind { display:none }
+#lib .picked .thumb { box-shadow:inset 0 0 0 2px var(--mint) }
+#lib .picked .pickAsset { background:var(--mint); color:#10191b; border-color:var(--mint) }
+#lib .picked .assetName { color:var(--mint) }
+
+/* The recorder is optional for editing in the browser. */
+.runtimeBox { display:flex; flex-direction:row; flex-wrap:wrap; align-items:center; gap:8px 24px; margin-top:18px; padding:18px 22px 14px; background:#1d2329; border:1px solid #303940; border-radius:14px }
+.runtimeInfo { flex:1 1 330px }
+.runtimeInfo h2 { margin:0; font-size:16px; font-weight:600 }
+.runtimeBox p { margin:5px 0 0; color:#b2bbc5; font-size:13px; line-height:1.7 }
+.runtimeLinks { display:flex; flex-wrap:wrap; gap:10px }
+.runtimeBox a { color:var(--mint); text-decoration:none }
+.runtimeLinks a { display:flex; gap:11px; align-items:center; padding:9px 16px; border-radius:8px; background:#253737; border:1px solid #3a5c5b }
+.runtimeLinks a:hover { background:#274444; border-color:var(--mint) }
+.runtimeLinks span { color:#eef3f5; font-size:14px; font-weight:600 }
+.runtimeLinks small { display:block; color:#a9bdbd; font-size:11px; font-weight:400 }
+.runtimeBox details { flex-basis:100%; font-size:12px; color:#bdc6cf; line-height:1.8 }
+.runtimeBox summary { width:fit-content; cursor:pointer; color:var(--mint) }
+.runtimeBox ol { padding-left:20px; margin:10px 0 0 }
+.runtimeBox+.homeTitle { margin-top:25px }
+@media(max-width:760px) {
+  .runtimeBox { padding:14px; gap:10px }
+  .runtimeLinks { gap:6px; width:100% }
+  .runtimeLinks a { padding:7px 9px; gap:7px; flex:auto }
+}

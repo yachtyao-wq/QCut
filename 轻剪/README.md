@@ -2,7 +2,7 @@
 
 央视频轻剪是一个在浏览器本地运行的视频编辑器。它用原生 JavaScript 管理时间线，用 Canvas 合成画面，用 Web Audio 混音，再通过 WebCodecs 编码并封装为 MP4 或 WebM。剪辑和导出都在浏览器内完成。Python 提供本机静态文件服务、构建离线版，并在用户启动拉流录制后调度本机 FFmpeg。
 
-本版支持视频轨抽帧、RTMP 边录边剪、字幕多选、本机字体与批量样式、启动页、历史项目、工程文件自动保存、独立音轨、波形、淡入淡出、逐帧剪辑、自动匹配工程参数及多编码导出。只想剪视频时，用桌面版 Chrome 打开源码包内的 `央视频轻剪.html` 即可。操作说明见包内的 `USER_GUIDE.md`。
+本版支持素材库批量操作、音视频轨多选、删除后吸附、视频轨抽帧、RTMP 边录边剪、字幕多选、本机字体与批量样式、启动页、历史项目、工程文件自动保存、独立音轨、波形、淡入淡出、逐帧剪辑、自动匹配工程参数及多编码导出。只想剪视频时，用桌面版 Chrome 打开源码包内的 `央视频轻剪.html` 即可。操作说明见包内的 `USER_GUIDE.md`。
 
 ## 1. 从源码启动
 
@@ -34,6 +34,8 @@ curl -sS -D - -o /dev/null -r 0-15 http://127.0.0.1:19372/assets/waves.mp4
 | 工程画幅、分辨率、帧率和视频参数检测 | `formats.js` 的 `projectSettings`、`inspectVideo`、`matchSource`、`normalizeFormat` |
 | 字幕选择、批量样式和本机字体 | `captions.js`、`fonts.js` 和 `app.js` 的 `inspector`、`snapshot` |
 | 边录边剪 | `recordings.js`、`live.js`、`pair.html`、`server.py` 和 `recorder.py` |
+| 素材库多选、批量添加与移除 | `library.js` 的 `assetSelection` |
+| 时间线多选与删除后吸附 | `selection.js` 的 `clipSelection` 和 `projects.js` 的 `rippleDelete` |
 | 素材导入与缩略图 | `app.js` 中的 `importFiles`、`loadFile`、`thumbnail`、`renderLibrary` |
 | 拖动、裁剪、分割、吸附 | `app.js` 中的 `strip.onpointerdown`、`#split` 点击处理、`snap` 和 `freeStart` |
 | 片段属性、滤镜、字幕 | `app.js` 中的 `clip`、`inspector`、`compose`、`drawCaption` |
@@ -43,9 +45,9 @@ curl -sS -D - -o /dev/null -r 0-15 http://127.0.0.1:19372/assets/waves.mp4
 | 音轨读取、变速、混音 | `export.js` 中的 `audioReader`、`audioSection`、`mixAudio` |
 | 编码、音画同步、文件下载 | `export.js` 中的 `measurePriming`、`encodeSound`、`renderVideo`、`startExport` |
 | 示例视频、封面和时间线缩略图 | `assets/` 与 `app.js` 中的 `sample`、`initSample` |
-| 本地服务、离线打包 | `server.py`、`build.py` |
+| 本地服务、离线打包 | `server.py`、`build.py`、`package_runtime.py` |
 
-页面按顺序加载 `vendor/icons.js`、`vendor/mp4-muxer.js`、`vendor/webm-muxer.js`、`app.js`、`vendor/clip-reader.js`、`formats.js`、`export.js`、`waveforms.js`、`captions.js`、`fonts.js`、`recordings.js`、`live.js` 和 `projects.js`。这些脚本共享全局作用域。调整加载顺序或改成模块时，检查导出脚本能否访问 `project`、`source`、`compose`、`Mp4Muxer`、`WebMMuxer` 和 `ClipReader`。
+页面按顺序加载 `vendor/icons.js`、`vendor/mp4-muxer.js`、`vendor/webm-muxer.js`、`app.js`、`vendor/clip-reader.js`、`formats.js`、`export.js`、`waveforms.js`、`library.js`、`selection.js`、`captions.js`、`fonts.js`、`recordings.js`、`live.js` 和 `projects.js`。这些脚本共享全局作用域。调整加载顺序或改成模块时，检查导出脚本能否访问 `project`、`source`、`compose`、`Mp4Muxer`、`WebMMuxer` 和 `ClipReader`。
 
 ## 3. 时间线与编辑状态
 
@@ -64,6 +66,12 @@ curl -sS -D - -o /dev/null -r 0-15 http://127.0.0.1:19372/assets/waves.mp4
 - `active(t)` 按轨道顺序返回可见片段，`compose()` 同时服务于预览与导出。修改画面效果时，优先改共享合成逻辑。
 - 普通编辑用 `edit(fn)` 统一处理暂停、快照、重绘和保存。拖动与滑块编辑应当一次手势只生成一个撤销点。撤销栈最多保留 80 个快照，刷新后清空。
 - 新增片段字段时，同步检查 `clip()` 的默认值、旧草稿在 `openProject()` 中的兼容处理、属性面板、重置按钮和导出结果。
+
+### 素材与时间线多选
+
+- 素材库和时间线分别保存选中项。点击素材库后，全选和删除快捷键作用于当前分类。批量添加按 `project.assetIds` 顺序一次写入，整批只占一个撤销点。移除素材前先排除时间线上引用的素材，确认后清空该项目的撤销和重做记录。
+- 时间线多选以 `selected` 表示主片段。选中项随撤销快照恢复，不写入工程。按轨全选和跨轨全选均跳过锁定轨道，字幕单独选择。
+- 工程属性 `rippleDelete` 默认关闭。开启后，按轨扫描被删片段，令每一组被删片段之后的首个保留片段紧接前一个保留片段，最前一组从零开始。后续片段按相同距离移动，直至遇到下一组删除。普通删除字幕不受此开关影响。
 
 ### 工程格式与素材识别
 
@@ -103,7 +111,7 @@ curl -sS -D - -o /dev/null -r 0-15 http://127.0.0.1:19372/assets/waves.mp4
 - `recorder.py` 只接收 RTMP 或 RTMPS，固定 FLV 输入与协议白名单，使用参数列表启动进程。只读 FFmpeg 完成 MP4 封装后输出的文件名。客户端只能按当前会话和已完成的序号取段。每次只允许一路录制。
 - 默认目录为 `~/Movies/轻剪录制/`，可用 `QJ_RECORD_DIR` 覆盖。每次生成独立目录。停止后文件继续保留，删除浏览器草稿不会删除这些原件。磁盘可用空间不足 512 MiB、首段超过 45 秒未完成或页面心跳中断超过 120 秒时服务会停止录制。异常断开后需手动恢复录制。
 - `liveCapture` 按完成顺序导入媒体。可选自动追加到 V1，并更新在此之前建立的撤销快照，避免撤销其他操作导致后到片段消失。拖动、导入或导出期间推迟追加。录制时请先停止并等待尾段写完，再切换工程。
-- 静态网站只部署 HTML、CSS、JS、内置素材和许可文件。本机服务由每位需要拉流的用户在自己的电脑运行。保持回环监听，不要将录制服务作为公共接口部署。
+- 静态网站提供网页文件、内置素材、许可文件和本机环境下载包。本机服务由每位需要拉流的用户在自己的电脑运行。保持回环监听，不要将录制服务作为公共接口部署。
 
 ### 录制分段的连续播放和导出
 
@@ -175,11 +183,21 @@ python3 build.py
 
 `build.py` 通过精确匹配 HTML 标签内联样式和脚本，将 `assets/` 顶层的 `.jpg`、`.mp4` 文件转为 Base64，并附上许可与素材说明。新增脚本、修改标签写法或增加资源类型时，同步修改构建脚本。个人素材及测试文件应放在 `assets/` 之外，避免随离线版一起分发。
 
+### 打包本机拉流环境
+
+在 `轻剪/` 下运行 `python3 package_runtime.py`，需安装 curl 并能访问 Python.org、GitHub 和 PyPI。首次运行会下载并校验指定版本的 Python 和 FFmpeg，缓存放在 `.runtime-cache/`。可用第一个命令行参数指定其他缓存目录。更新 `server.py`、`recorder.py` 或 `pair.html` 后需重打包。
+
+发布时将 `downloads/` 内的 `qcut-windows-x64.zip`、`qcut-macos.zip` 和 `SHA256SUMS.txt` 与网页按原目录结构一并提供。Git 仅跟踪构建脚本和许可文件。离线 HTML 也从同级 `downloads/` 查找下载包。用户完整解压后运行启动脚本，服务以 `--runtime` 模式监听本机回环地址，只提供录制、授权与状态接口。普通剪辑和导出无需运行该服务。
+
+### 发布检查
+
 - **发布单文件版**时，复制生成的 `央视频轻剪.html` 到一个空目录，断网打开，检查示例、导入与导出。
 - **发布静态站点**时，保留 `index.html`、CSS、JS、`assets/` 和 `vendor/` 的相对路径及署名许可，使用 HTTPS。部署后验证媒体请求和编码能力。
 - **更新依赖**时，查看 `CREDITS.md` 和 `vendor/*-LICENSE`。当前内置 Mediabunny 1.66.8 和本地修改的 mp4-muxer 5.2.2。仅重打包 `clip-reader.js` 时需要 Node.js、npm 和 esbuild，完整命令见 `USER_GUIDE.md` 末尾。
 
 ## 7. 回归测试与故障定位
+
+运行 `node tests/library.cjs` 验证素材多选、批量添加、撤销和移除保护。运行 `node tests/selection.cjs` 验证音视频选择、跨轨删除、锁轨保护和开关持久化。
 
 重新构建后可运行可选的浏览器测试 `node tests/formats.cjs`，需要 Node.js、本机 Chrome 以及可被 Node 加载的 `playwright` 包。该测试使用内置静音示例检查工程兼容、步进、分割、编码和成片重新导入。另可运行 `node tests/editor.cjs`，它使用内置素材模拟分段到达，覆盖抽帧、字幕多选、换样式、撤销、本机授权的确认与取消、录制收尾。运行 `node tests/fonts.cjs` 可用模拟字体库检查权限拒绝、搜索、批量修改和工程兼容。运行 `node tests/recordings.cjs` 可用本机 FFmpeg 生成含 B 帧和测试音的三段 MP4，检查播放中追加、剪辑边界、播放器复用、导出总帧数和接缝音量。需要支持 libx264 和 AAC 的 FFmpeg，可指定 `QJ_FFMPEG`。实际音轨、RTMP 连通性和长视频应另行测试。下列语法检查仅需 Node.js。
 

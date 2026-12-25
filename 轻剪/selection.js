@@ -1,0 +1,110 @@
+'use strict'
+// Selection is transient. The primary clip remains available to single-clip tools.
+const clipSelection = (() => {
+  let ids = new Set(), anchor = null
+  function single(c) {
+    anchor = c?.id || null
+    ids = new Set(anchor ? [anchor] : [])
+  }
+  function syncSelection() {
+    const c = current()
+    if (!c || !ids.has(c.id)) return single(c)
+    if (ids.size<2) return
+    ids = new Set(project.clips.filter(item=>ids.has(item.id) && !locked(item)).map(item=>item.id))
+    if (!ids.has(selected)) selected = [...ids].at(-1) || null
+    if (!ids.has(anchor)) anchor = selected
+  }
+  function targets() {
+    return project.clips.filter(c=>ids.has(c.id))
+  }
+  function refresh() {
+    pause()
+    propTab = 0
+    inspector()
+    buttons()
+    if (tab===2 || tab===3) renderLibrary()
+    for (const el of $$('.clip')) el.classList.toggle('selected',ids.has(el.dataset.id))
+  }
+  function pick(c,e) {
+    const primary = current()
+    if (primary && ((primary.track===2)!==(c.track===2) || locked(primary))) single(null)
+    const list = laneClips(c.track)
+    const from = list.findIndex(item=>item.id===anchor)
+    const additive = e.metaKey || e.ctrlKey
+    if (e.shiftKey && from>=0) {
+      const to = list.indexOf(c)
+      if (!additive) ids.clear()
+      for (const item of list.slice(Math.min(from,to),Math.max(from,to)+1)) ids.add(item.id)
+    } else if (additive && ids.has(c.id)) {
+      ids.delete(c.id)
+      if (c.id===anchor) anchor = [...ids].at(-1) || null
+    } else {
+      if (!additive) ids.clear()
+      ids.add(c.id)
+      anchor = c.id
+    }
+    selected = ids.has(c.id) ? c.id : [...ids].at(-1) || null
+    refresh()
+    if (selected===c.id) seek(clamp(tAt(e.clientX),c.start,end(c)-.001))
+  }
+  function all(track) {
+    if (track!=null && project.tracks[track].lock) return toast('请先解锁轨道')
+    const list = track==null ? project.clips.filter(c=>c.track!==2 && !locked(c)) : laneClips(track)
+    if (!list.length) return toast('没有可选的片段')
+    ids = new Set(list.map(c=>c.id))
+    if (!ids.has(selected)) selected = (list.find(c=>c.start<=now && now<end(c)) || list[0]).id
+    anchor = selected
+    refresh()
+    if (!list.some(c=>c.start<=now && now<end(c))) {
+      seek(current().start)
+      follow()
+    }
+  }
+  function clear() {
+    single(null)
+    selected = null
+    refresh()
+  }
+
+  function remove(forceRipple=false) {
+    const clips = targets()
+    if (!clips.length || clips.some(locked)) return
+    const tracks = new Set(clips.map(c=>c.track))
+    edit(()=>{
+      for (const track of tracks) {
+        if (!forceRipple && (track===2 || !project.rippleDelete)) continue
+        // Close each deleted run against the previous survivor. Unrelated gaps
+        // farther downstream retain their original duration.
+        let tail = 0, shift = 0, gap = false
+        for (const c of laneClips(track)) {
+          if (ids.has(c.id)) {
+            if (track===2) shift += c.len
+            else gap = true
+            continue
+          }
+          if (gap) {
+            shift = c.start-tail
+            gap = false
+          }
+          c.start = round(c.start-shift)
+          tail = end(c)
+        }
+      }
+      if (forceRipple) now = Math.min(...clips.map(c=>c.start))
+      project.clips = project.clips.filter(c=>!ids.has(c.id))
+      selected = null
+      single(null)
+    })
+    follow()
+  }
+  return {
+    get count() { return ids.size },
+    has:id=>ids.has(id),
+    snapshot:()=>({ids:[...ids],anchor}),
+    restore(value) {
+      ids = new Set(value?.ids)
+      anchor = value?.anchor || null
+    },
+    single,syncSelection,targets,pick,all,clear,remove,
+  }
+})()

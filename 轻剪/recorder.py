@@ -52,7 +52,7 @@ def arguments(exe, url, seconds, transcode, prefix):
         valid = False
     if not valid or type(seconds) is not int or seconds not in (2, 4, 10):
         raise ValueError('请检查拉流地址和分段时长')
-    args = [exe, '-hide_banner', '-loglevel', 'error', '-nostdin', '-rw_timeout', '12000000',
+    args = [exe, '-hide_banner', '-loglevel', 'error', '-stdin' if os.name == 'nt' else '-nostdin', '-rw_timeout', '12000000',
             '-protocol_whitelist', 'rtmp,rtmps,tcp,tls', '-rtmp_live', 'live', '-f', 'flv',
             '-i', url, '-map', '0:v:0', '-map', '0:a:0?', '-map_metadata', '-1']
     if transcode:
@@ -83,7 +83,8 @@ class Recording:
         self.closed = False
         self.stop_at = None
         self.heartbeat = self.start = time.monotonic()
-        self.proc = subprocess.Popen(command, cwd=self.folder, stdin=subprocess.DEVNULL,
+        self.proc = subprocess.Popen(command, cwd=self.folder,
+                                     stdin=subprocess.PIPE if os.name == 'nt' else subprocess.DEVNULL,
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                      start_new_session=(os.name == 'posix'))
         threading.Thread(target=self.read, daemon=True).start()
@@ -120,7 +121,15 @@ class Recording:
         self.stop_at = time.monotonic()
         self.error = reason
         if self.proc.poll() is None:
-            self.proc.send_signal(signal.SIGINT if os.name == 'posix' else signal.SIGTERM)
+            if os.name == 'nt':
+                # TerminateProcess skips the final MP4 trailer. Ask FFmpeg to finish first.
+                try:
+                    self.proc.stdin.write(b'q\n')
+                    self.proc.stdin.flush()
+                except OSError:
+                    pass
+            else:
+                self.proc.send_signal(signal.SIGINT)
 
     def watch(self):
         while self.proc.poll() is None:

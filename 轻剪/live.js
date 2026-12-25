@@ -32,7 +32,7 @@ const liveCapture = (() => {
         popup.postMessage('qj-connect',base,[port2])
       }
       const pollWindow = setInterval(()=>{ if (popup.closed) cancel() },300)
-      const timer = setTimeout(()=>finish('请先运行新版「启动央视频轻剪直播.command」，再重试。'),8000)
+      const timer = setTimeout(()=>finish('请先启动本机录制服务。首次使用请从启动页下载安装对应系统的运行环境。'),8000)
       window.addEventListener('message',onReady)
       dialog.addEventListener('close',cancel)
       port1.onmessage = event => {
@@ -67,7 +67,7 @@ const liveCapture = (() => {
       return await response.json()
     } catch (e) {
       if (e.name === 'AbortError' || e instanceof TypeError)
-        throw Error('连接本机服务失败。请运行「启动央视频轻剪直播.command」，并允许浏览器访问本机网络。')
+        throw Error('连接本机服务失败。请先启动本机录制服务，并允许浏览器访问本机网络。')
       throw e
     } finally {
       clearTimeout(timer)
@@ -112,7 +112,7 @@ const liveCapture = (() => {
       '开始录制', () => { start(); return false })
     const feedback = $('#liveFeedback')
     feedback.textContent = lastNotice || (same || pairing ? '录制和剪辑均在本机完成。' :
-      '请先运行「启动央视频轻剪直播.command」。首次开始录制时，在本机弹窗点击「允许连接」。')
+      '请先运行解压目录中的 Start-QCut 启动脚本。首次开始录制时，在本机弹窗点击「允许连接」。')
     $('#streamURL').focus()
   }
   async function start() {
@@ -196,6 +196,7 @@ const liveCapture = (() => {
       if (tab === 0) {
         $('#lib .empty')?.remove()
         appendAssetCard(m)
+        assetSelection.update()
         $('#lib .libTitle span').textContent = $('#lib .grid').childElementCount
       }
       if (add) {

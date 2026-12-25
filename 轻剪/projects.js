@@ -101,7 +101,8 @@ window.addEventListener('beforeunload', e => {
 function releaseProject() {
   waveforms.clear()
   framePreviews.clear()
-  captions.single(null)
+  clipSelection.single(null)
+  assetSelection.clear()
   pause()
   $('#toast').hidden = true
   for (const el of players.values()) {
@@ -349,6 +350,7 @@ function decodeProject(data) {
   }
   const draft = blank(p.name.slice(0,50), !!p.demo)
   draft.pos = p.pos
+  draft.rippleDelete = p.rippleDelete === true
   if (p.fps != null && !rates.includes(p.fps)) invalid()
   if (p.size != null && !validSize(p.size, p.ratio)) invalid()
   Object.assign(draft, { ratio: p.ratio, fps: p.fps, size: p.size, autoMatch: p.autoMatch })

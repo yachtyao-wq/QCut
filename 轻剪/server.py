@@ -4,6 +4,7 @@ import json, os, re, secrets, shutil, webbrowser, sys, signal, subprocess
 import threading, time
 import recorder
 
+runtime_only = '--runtime' in sys.argv
 grants = {}
 grant_lock = threading.Lock()
 
@@ -103,9 +104,18 @@ class Handler(SimpleHTTPRequestHandler):
         if getattr(self, 'path', '') != '/api/live':
             super().log_message(fmt,*args)
 
+    def do_HEAD(self):
+        if runtime_only or not self.allowed_host():
+            return self.send_error(404)
+        super().do_HEAD()
+
     def do_GET(self):
         if not self.allowed_host():
             return self.send_error(403)
+        if runtime_only and self.path != '/pair.html':
+            if self.path == '/':
+                return self.reply({'status':'央视频轻剪录制服务已启动，请返回剪辑网页。'})
+            return self.send_error(404)
         path = self.translate_path(self.path)
         match = re.fullmatch(r'bytes=(\d+)-(\d*)', self.headers.get('Range', ''))
         try:
@@ -140,8 +150,11 @@ if __name__ == '__main__':
     except OSError:
         sys.exit('本机端口 19372 已占用。若已启动央视频轻剪，请使用原来的窗口。')
     print('央视频轻剪本机录制服务已启动，使用期间请保持此窗口打开。')
-    print('本机入口  http://127.0.0.1:19372/')
-    print('本机入口可直接录制。单文件版和网站版请在弹窗确认连接。')
+    if runtime_only:
+        print('请返回央视频轻剪网页，点击「拉流录制」，在弹窗中确认连接。')
+    else:
+        print('本机入口  http://127.0.0.1:19372/')
+        print('本机入口可直接录制。单文件版和网站版请在弹窗确认连接。')
     print('录制目录  ' + str(recorder.ROOT))
     if not recorder.ffmpeg_path():
         print('未找到 FFmpeg，请将 FFmpeg 加入 PATH 或设置 QJ_FFMPEG。')

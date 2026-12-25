@@ -102,8 +102,9 @@ $('#keys').onclick = () =>
       ['跳到开头 / 结尾', 'Home / End'],
       ['分割片段', 'S'],
       ['添加字幕', 'T'],
-      ['字幕多选 / 连选', '⌘ / Ctrl 点选 · Shift 连选'],
-      ['全选字幕', '⌘ / Ctrl + A'],
+      ['片段多选 / 同轨连选', '⌘ / Ctrl 点选 · Shift 连选'],
+      ['全选当前轨道', '⌘ / Ctrl + A'],
+      ['全选音视频片段', '⌘ / Ctrl + Shift + A'],
       ['删除片段', 'Delete'],
       ['复制片段', '⌘ / Ctrl + D'],
       ['撤销', '⌘ / Ctrl + Z'],
@@ -261,6 +262,7 @@ function blank(name, demo = false) {
     fps: 25,
     size: [1920, 1080],
     autoMatch: !demo,
+    rippleDelete: false,
     demo,
     assetIds: demo ? sample.map((s) => s[0]) : [],
     pos: demo ? 3.2 : 0,
@@ -277,7 +279,7 @@ function store(name, mode = 'readonly') {
 }
 function snapshot() {
   const { clips, tracks, ratio, size, fps, autoMatch } = project
-  return structuredClone({ clips, tracks, ratio, size, fps, autoMatch, selected, now, captions: captions.snapshot() })
+  return structuredClone({ clips, tracks, ratio, size, fps, autoMatch, selected, now, selection: clipSelection.snapshot() })
 }
 function checkpoint(s = snapshot()) {
   historyBack.push(s)
@@ -290,7 +292,7 @@ function travel(from, to) {
   to.push(snapshot())
   const s = from.pop()
   selected = s.selected
-  captions.restore(s.captions)
+  clipSelection.restore(s.selection)
   now = s.now
   propTab = 0
   Object.assign(project, { clips: s.clips, tracks: s.tracks, ratio: s.ratio, size: s.size, fps: s.fps, autoMatch: s.autoMatch })
@@ -309,18 +311,18 @@ function edit(fn) {
 }
 function buttons() {
   const video = current()
-  $('#separate').disabled = !video || locked(video) || source(video)?.kind !== 'video' || !!video.detached
+  const multi = clipSelection.count > 1
+  $('#separate').disabled = multi || !video || locked(video) || source(video)?.kind !== 'video' || !!video.detached
   $('#undo').disabled = !historyBack.length
   $('#redo').disabled = !historyNext.length
-  const multi = captions.count > 1
   $('#delete').disabled = !video || locked(video)
-  $('#delete').title = multi ? '删除所选 ' + captions.count + ' 条字幕' : '删除片段'
+  $('#delete').title = multi ? '删除所选 ' + clipSelection.count + ' 个片段' : '删除片段 (Delete)'
   $('#copy').disabled = multi || !video || locked(video)
   $('#split').disabled = multi
   $('#export').disabled = $('#play').disabled = !duration()
 }
 function render() {
-  captions.syncSelection()
+  clipSelection.syncSelection()
   $('#name').textContent = project.name
   document.title = project.name + ' · 央视频轻剪'
   frameRate = exactFPS(project.fps)
@@ -664,7 +666,7 @@ function shiftFrame(t, direction) {
   return round(Math.abs(frameTime(i) - t) < 1e-8 ? frameTime(i + direction) : t + frameTime(direction))
 }
 function nudgeClip(direction) {
-  if (captions.count > 1) return toast('请选择单条字幕进行移动')
+  if (clipSelection.count > 1) return toast('请选择单个片段进行移动')
   const c = current()
   if (!c) return toast('请先选中片段')
   if (locked(c)) return toast('轨道已锁定')
@@ -711,6 +713,7 @@ function renderLibrary() {
   $$('#libNav button').forEach(
     (b, i) =>
       (b.onclick = () => {
+        if (tab!==i) assetSelection.clear()
         tab = i
         lib.scrollTop = 0
         renderLibrary()
@@ -725,7 +728,7 @@ function renderLibrary() {
   if (tab === 3) {
     const c = current(),
       m = source(c)
-    const ok = m && m.kind !== 'audio' && !locked(c)
+    const ok = m && m.kind !== 'audio' && !locked(c) && clipSelection.count===1
     lib.innerHTML = `<div class="grid">${filters.map(([name, filter], i) => `<button class="preset ${ok && c.filter === i ? 'active' : ''}" ${ok ? '' : 'disabled'}><img alt="" src="${m?.thumb || assetURL('waves.jpg')}" style="filter:${filter}"><small>${name}</small></button>`).join('')}</div><p class="hint">${ok ? '点击滤镜应用到当前片段' : '请先选中一个可编辑的视频或图片片段'}</p>`
     $$('.preset').forEach((b, i) => (b.onclick = () => edit(() => (c.filter = i))))
     return
@@ -743,6 +746,7 @@ function renderLibrary() {
       }),
   )
   for (const m of items) appendAssetCard(m)
+  assetSelection.mount()
 }
 function appendAssetCard(m) {
   const e = document.createElement('div')
@@ -754,25 +758,14 @@ function appendAssetCard(m) {
  ${m.kind !== 'image' ? `<span class="duration">${timecode(m.len)}</span>` : ''}
  <button class="preview" title="预览素材">${icon('play')}</button><button class="options" title="素材选项">${icon('ellipsis')}</button><button class="plus" title="添加到时间线">${icon('plus')}</button></div>
  <div class="assetName">${esc(m.name)}</div>`
-  e.ondragstart = (ev) => {
-    ev.dataTransfer.setData('application/x-clip', m.id)
-    ev.dataTransfer.effectAllowed = 'copy'
-  }
-  let timer
-  e.onclick = (ev) => {
-    if (ev.target.closest('.plus,.options')) return
-    clearTimeout(timer)
-    if (ev.detail === 2) insert(m)
-    else
-      timer = setTimeout(() => {
-        if (e.isConnected && !dialog.open) previewAsset(m)
-      }, 270)
-  }
+  assetSelection.bind(e,m)
   e.querySelector('.plus').onclick = () => insert(m)
   e.querySelector('.options').onclick = (ev) => assetMenu(ev.currentTarget, m)
   e.oncontextmenu = (ev) => {
     ev.preventDefault()
-    assetMenu(e, m)
+    if (ev.ctrlKey) return
+    if (assetSelection.contains(m.id)) assetSelection.contextMenu(e)
+    else assetMenu(e, m)
   }
   $('.grid').append(e)
 }
@@ -789,33 +782,7 @@ function assetMenu(anchor, m) {
     }]] : []),
     ['plus', '添加到主轨道', () => insert(m, 0)],
     ['plus', '添加到叠加轨道', () => insert(m, 1)],
-    [
-      'trash-2',
-      '移除素材',
-      () => {
-        if (project.clips.some((c) => c.mid === m.id))
-          return toast('该素材正在时间线上使用，请先删除相关片段')
-        modal(
-          '移除素材',
-          '<p>将素材从当前项目中移除？此操作会清空撤销历史，原始文件不受影响。</p>',
-          '移除',
-          () => {
-            project.assetIds = project.assetIds.filter((id) => id !== m.id)
-            historyBack.length = historyNext.length = 0
-            media.delete(m.id)
-            if (m.file) URL.revokeObjectURL(m.url)
-            if (db) {
-              const tx = db.transaction(['media','settings'],'readwrite')
-              tx.objectStore('media').delete(m.id)
-              waveforms.remove(m.id, tx.objectStore('settings'))
-            }
-            render()
-            persist()
-          },
-        )
-      },
-      'danger',
-    ],
+    ['trash-2','移除素材', () => assetSelection.remove([m]),'danger'],
   ])
 }
 function choose() {
@@ -1001,13 +968,12 @@ $('#copy').onclick = () => {
   if (!c || locked(c)) return
   addClip({ ...c, id: uid(), start: freeStart(c.track, end(c), c.len) })
 }
-$('#delete').onclick = () => {
-  const c = current()
-  if (c && !locked(c))
-    edit(() => {
-      project.clips = project.clips.filter((s) => s !== c && !captions.has(s.id))
-      selected = null
-    })
+$('#delete').onclick = () => clipSelection.remove()
+$('#rippleDelete').onclick = () => {
+  project.rippleDelete = !project.rippleDelete
+  $('#rippleDelete').setAttribute('aria-pressed',String(project.rippleDelete))
+  toast(project.rippleDelete ? '删除后自动吸附，仅影响所删片段所在的音视频轨' : '删除后保留空隙')
+  save()
 }
 $('#split').onclick = () => {
   const inside = (c) => c && !locked(c) && now - c.start + 1e-8 >= frameDuration &&
@@ -1048,6 +1014,18 @@ function inspector() {
       '<nav><button class="active">属性</button></nav><div class="empty">' +
       icon('mouse-pointer-2') +
       '选择时间线上的片段进行编辑</div>'
+    return
+  }
+  if (c.track!==2 && clipSelection.count>1) {
+    const count = clipSelection.count
+    const tracks = new Set(clipSelection.targets().map(item=>item.track))
+    panel.innerHTML = `<nav><button class="active">多选片段</button></nav>
+      <div class="scroll mediaSelection"><strong>已选 ${count} 个片段</strong>
+      <p class="hint">涉及 ${tracks.size} 条轨道。按住 ⌘ / Ctrl 可增减选择，按住 Shift 可在同轨连选。</p>
+      <div class="row"><button class="secondary" data-clear>取消选择</button>
+        <button class="danger" data-remove>删除所选</button></div></div>`
+    panel.querySelector('[data-clear]').onclick = clipSelection.clear
+    panel.querySelector('[data-remove]').onclick = () => clipSelection.remove()
     return
   }
   const text = c.track === 2,
@@ -1511,7 +1489,7 @@ function drawClips() {
         '<i class="trim left"></i><i class="trim right"></i>'
     }
     el.classList.toggle('audioClip', m?.kind === 'audio')
-    el.classList.toggle('selected', c.id === selected || captions.has(c.id))
+    el.classList.toggle('selected', c.id === selected || clipSelection.has(c.id))
     const label = el.querySelector('.clipName span')
     const text = title + (c.speed !== 1 ? ' · ' + c.speed + '×' : '')
     if (label.textContent !== text) label.textContent = text
@@ -1544,7 +1522,10 @@ function timeline() {
   rangeFill(zoom)
   strip.style.width = Math.ceil(span * pixels + 2 * origin) + 'px'
   const headers = $('#headers')
-  headers.innerHTML = '<div></div>'
+  $('#rippleDelete').setAttribute('aria-pressed',String(project.rippleDelete===true))
+  headers.innerHTML = '<button id="allMedia" title="全选所有未锁定音视频轨 (⌘ / Ctrl + Shift + A)">全选音视频</button>'
+  $('#allMedia').onclick = () => clipSelection.all()
+  $('#allMedia').disabled = !project.clips.some(c=>c.track!==2 && !locked(c))
   const extra = project.clips.some(c => c.track === 4)
   $('.lane[data-track="4"]').hidden = !extra
   $('#tracks').classList.toggle('extraAudio', extra)
@@ -1568,16 +1549,17 @@ function timeline() {
             tr[p] = !tr[p]
           })),
     )
-    if (i === 2) {
-      const all = document.createElement('button')
-      all.id = 'allCaptions'
-      all.textContent = '全选'
-      all.title = '全选字幕 (⌘ / Ctrl + A)'
-      all.setAttribute('aria-label','全选字幕')
-      all.disabled = !!tr.lock || !project.clips.some(c=>c.track === 2)
-      all.onclick = captions.all
-      h.querySelector('.spacer').after(all)
-    }
+    const all = document.createElement('button')
+    const label = ['V1','V2','字幕','A1','A2'][i]
+    if (i===2) all.id = 'allCaptions'
+    all.className = 'trackAll'
+    all.dataset.allTrack = i
+    all.textContent = '全选'
+    all.title = '全选'+label+' (⌘ / Ctrl + A)'
+    all.setAttribute('aria-label','全选'+label)
+    all.disabled = !!tr.lock || !project.clips.some(c=>c.track===i)
+    all.onclick = () => clipSelection.all(i)
+    h.querySelector('.spacer').after(all)
     headers.append(h)
   }
   ruler()
@@ -1658,7 +1640,8 @@ for (const lane of $$('.lane')) {
     if (project.tracks[i].lock) return toast('请先解锁轨道')
     const m = media.get(e.dataTransfer.getData('application/x-clip')),
       t = Math.max(0, snap(tAt(e.clientX)))
-    if (m) insert(m, i, t)
+    if (m && assetSelection.contains(m.id)) assetSelection.add(i,t)
+    else if (m) insert(m, i, t)
     else if (e.dataTransfer.files.length) importFiles([...e.dataTransfer.files], i, t)
   }
 }
@@ -1668,7 +1651,7 @@ strip.oncontextmenu = (e) => {
   if (!lane) return
   e.preventDefault()
   const tr = +lane.dataset.track
-  if (tr === 2 && e.ctrlKey) return
+  if (e.ctrlKey) return
   if (project.tracks[tr].lock) return toast('请先解锁轨道')
   const loc = { getBoundingClientRect: () => ({ left: e.clientX, top: e.clientY, bottom: e.clientY }) }
   const t = tAt(e.clientX)
@@ -1691,8 +1674,10 @@ strip.oncontextmenu = (e) => {
     ])
     return
   }
-  selected = el.dataset.id
-  captions.single(current())
+  if (!clipSelection.has(el.dataset.id)) {
+    selected = el.dataset.id
+    clipSelection.single(current())
+  }
   propTab = 0
   seek(t)
   inspector()
@@ -1700,22 +1685,15 @@ strip.oncontextmenu = (e) => {
   buttons()
   if (tab === 2 || tab === 3) renderLibrary()
   const c = current()
+  const multi = clipSelection.count>1
   menu(loc, [
-    ...(source(c)?.kind === 'video' && !c.detached ? [['audio-lines', '分离音频', () => separateAudio(c)]] : []),
-    ['scissors', '在此分割', () => $('#split').click()],
-    ['copy-plus', '复制片段', () => $('#copy').click()],
-    ['trash-2', '删除片段', () => $('#delete').click()],
-    [
-      'between-vertical-start',
-      '删除并前移本轨片段',
-      () =>
-        edit(() => {
-          project.clips = project.clips.filter((s) => s !== c)
-          for (const s of laneClips(tr)) if (s.start >= end(c)) s.start = round(s.start - c.len)
-          now = c.start
-          selected = null
-        }),
-    ],
+    ...(multi ? [] : [
+      ...(source(c)?.kind === 'video' && !c.detached ? [['audio-lines', '分离音频', () => separateAudio(c)]] : []),
+      ['scissors', '在此分割', () => $('#split').click()],
+      ['copy-plus', '复制片段', () => $('#copy').click()],
+    ]),
+    ['trash-2', multi ? '删除所选 '+clipSelection.count+' 个片段' : '删除片段', () => clipSelection.remove()],
+    ['between-vertical-start', multi ? '删除所选并前移后续片段' : '删除并前移本轨片段', () => clipSelection.remove(true)],
   ])
 }
 let timelineDragging = false
@@ -1748,7 +1726,7 @@ strip.onpointerdown = (e) => {
   e.preventDefault()
   const target = e.target.closest('.clip')
   if (!target) {
-    if (captions.count && e.target.closest('.lane')) captions.clear()
+    if (clipSelection.count && e.target.closest('.lane')) clipSelection.clear()
     seek(tAt(e.clientX))
     drag(e, (v) => seek(tAt(v.clientX)))
     return
@@ -1756,8 +1734,8 @@ strip.onpointerdown = (e) => {
   pause()
   const c = project.clips.find((c) => c.id === target.dataset.id)
   if (locked(c)) return toast('轨道已锁定')
-  if (c.track === 2 && (e.metaKey || e.ctrlKey || e.shiftKey)) {
-    captions.pick(c,e)
+  if (e.metaKey || e.ctrlKey || e.shiftKey) {
+    clipSelection.pick(c,e)
     return
   }
   const trim = e.target.classList.contains('trim') ? (e.target.classList.contains('left') ? -1 : 1) : 0
@@ -1766,7 +1744,7 @@ strip.onpointerdown = (e) => {
     m = source(c),
     finite = m && m.kind !== 'image'
   selected = c.id
-  captions.single(c)
+  clipSelection.single(c)
   propTab = 0
   inspector()
   buttons()
@@ -1863,18 +1841,20 @@ new ResizeObserver(() => {
 }).observe(viewport)
 document.addEventListener('keydown', (e) => {
   if (dialog.open || !project || busy || exporting || e.isComposing) return
+  if (assetSelection.keyboard(e)) return
   if (e.key === 'Escape') {
     pop.hidden = true
-    if (captions.count > 1 && !e.target.closest('input,select,textarea')) captions.clear()
+    if (clipSelection.count > 1 && !e.target.closest('input,select,textarea')) clipSelection.clear()
     e.target.blur()
     return
   }
   if (['TEXTAREA', 'INPUT', 'SELECT'].includes(e.target.tagName) && e.target.type !== 'range') return
   const cmd = e.metaKey || e.ctrlKey,
     k = e.key.toLowerCase()
-  if (cmd && k === 'a' && (tab === 2 || captions.count)) {
+  if (cmd && k === 'a') {
     e.preventDefault()
-    captions.all()
+    const track = current()?.track ?? (tab===2 ? 2 : undefined)
+    clipSelection.all(e.shiftKey ? undefined : track)
     return
   }
   if (!cmd && (k === 'arrowleft' || k === 'arrowright')) {
