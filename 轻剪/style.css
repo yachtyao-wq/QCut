@@ -482,6 +482,26 @@ nav button:hover:not(:disabled) {
   background: black;
   cursor: pointer;
 }
+#captionLayer {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+#captionHandle {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  min-width: 16px;
+  min-height: 16px;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+  border-radius: 3px;
+}
+#captionHandle:hover, #captionHandle.moving {
+  outline: 1px solid var(--mint);
+  box-shadow: 0 0 0 2px #0006;
+}
+#captionHandle.moving { cursor: grabbing }
 #player:fullscreen {
   border-radius: 0;
   background: black;

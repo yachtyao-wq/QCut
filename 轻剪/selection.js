@@ -47,6 +47,12 @@ const clipSelection = (() => {
     refresh()
     if (selected===c.id) seek(clamp(tAt(e.clientX),c.start,end(c)-.001))
   }
+  function selectVisible(c) {
+    if (selected===c.id && ids.has(c.id)) return pause()
+    if (!ids.has(c.id)) single(c)
+    selected = c.id
+    refresh()
+  }
   function all(track) {
     if (track!=null && project.tracks[track].lock) return toast('请先解锁轨道')
     const list = track==null ? project.clips.filter(c=>c.track!==2 && !locked(c)) : laneClips(track)
@@ -188,6 +194,6 @@ const clipSelection = (() => {
       ids = new Set(value?.ids)
       anchor = value?.anchor || null
     },
-    single,syncSelection,targets,pick,all,clear,remove,moveGroup,
+    single,syncSelection,targets,pick,selectVisible,all,clear,remove,moveGroup,
   }
 })()

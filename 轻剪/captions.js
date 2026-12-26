@@ -39,3 +39,82 @@ const captions = (() => {
     targets,all,panel,
   }
 })()
+
+// The hit area follows the actual canvas text layout, including font choice,
+// wrapping and the active project aspect. It never enters the export canvas.
+const captionDrag = (() => {
+  const layer = $('#captionLayer'), handle = $('#captionHandle')
+  let box, gesture
+  new ResizeObserver(([entry])=>{
+    layer.style.width = entry.contentRect.width+'px'
+    layer.style.height = entry.contentRect.height+'px'
+  }).observe(canvas)
+  function show(next) {
+    if (!next) {
+      if (box) handle.hidden = true
+      box = null
+      return
+    }
+    const {x,y,width,height} = next
+    if (box?.c===next.c && box.x===x && box.y===y && box.width===width && box.height===height &&
+        box.w===next.w && box.h===next.h) return
+    box = next
+    handle.hidden = false
+    handle.style.left = x/canvas.width*100+'%'
+    handle.style.top = y/canvas.height*100+'%'
+    handle.style.width = width/canvas.width*100+'%'
+    handle.style.height = height/canvas.height*100+'%'
+  }
+  function cancel() {
+    if (!gesture) return
+    gesture.cancelled = true
+    if (handle.hasPointerCapture(gesture.pointer)) handle.releasePointerCapture(gesture.pointer)
+  }
+  handle.onpointercancel = cancel
+  handle.onpointerdown = e=>{
+    if (e.button!==0 || !e.isPrimary || !box || !project || busy || exporting || timelineDragging) return
+    const {c,w,h,width,height} = box
+    if (locked(c) || !active(now).includes(c)) return
+    e.preventDefault()
+    document.activeElement?.blur()
+    clipSelection.selectVisible(c)
+    sync()
+    const group = captions.targets()
+    const rect = canvas.getBoundingClientRect()
+    const dx = 100*canvas.width/(rect.width*w), dy = 100*canvas.height/(rect.height*h)
+    const limitX = Math.max(0,50*(1-width/w)), limitY = Math.max(0,50*(1-height/h))
+    const xField = $('#inspector [data-key="x"]'), yField = $('#inspector [data-key="y"]')
+    const state = gesture = {c,x:c.x,y:c.y,pointer:e.pointerId}
+    const tenth = value=>Math.round(value*10)/10
+    handle.classList.add('moving')
+    drag(e,point=>{
+      if (state.cancelled) return
+      const x = point.clientX-e.clientX, y = point.clientY-e.clientY
+      if (!state.moved && Math.hypot(x,y)<2) return
+      state.moved = true
+      state.x = tenth(clamp(c.x+x*dx,-limitX,limitX))
+      state.y = tenth(clamp(c.y+y*dy,-limitY,limitY))
+      xField.value = state.x
+      yField.value = state.y
+      paint()
+    },()=>{
+      gesture = null
+      handle.classList.remove('moving')
+      const x = state.x-c.x, y = state.y-c.y
+      if (state.cancelled || (!x && !y)) {
+        xField.value = c.x
+        yField.value = c.y
+        paint()
+        return
+      }
+      // Only commit on release. Autosave and undo never see intermediate positions.
+      edit(()=>{
+        for (const item of group) {
+          item.x = tenth(clamp(item.x+x,-150,150))
+          item.y = tenth(clamp(item.y+y,-150,150))
+        }
+      })
+    })
+  }
+  return {show,cancel,get active(){return !!gesture},position:c=>gesture?.c===c ? gesture : c}
+})()

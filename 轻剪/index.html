@@ -71,7 +71,10 @@
     </section>
     <section id="player">
       <div class="playerTop"><b>播放器</b><div class="spacer"></div><button id="settings" title="工程设置">工程设置</button><button id="aspect" title="切换画幅"><i data-icon="ratio"></i><span>16:9</span><i data-icon="chevron-down"></i></button></div>
-      <div id="stage"><canvas width="1280" height="720"></canvas></div>
+      <div id="stage">
+        <canvas width="1280" height="720"></canvas>
+        <div id="captionLayer"><div id="captionHandle" title="拖动字幕调整位置" hidden></div></div>
+      </div>
       <div class="transport">
         <div class="time"><span id="current"></span><span class="slash">/</span><span id="total"></span></div>
         <div class="playgroup">

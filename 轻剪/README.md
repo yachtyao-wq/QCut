@@ -99,7 +99,9 @@ curl -sS -D - -o /dev/null -r 0-15 http://127.0.0.1:19372/assets/waves.mp4
 - `drawClips()` 按片段 ID 复用时间线节点。`drag()` 每个动画帧只处理最近的一次移动，结束时处理最后一个位置。拖动过程中只调用 `positionClip()` 移动当前节点。普通倍率按片段像素宽度和画面比例划分抽帧区间，每个区间取中点。每帧达到 45 像素时切换到工程帧网格。静态图片复用背景。
 - 检查回归时，用带声音的长视频连续播放、快速拖动播放头、左右裁剪、分割后跨切点播放。可在开发者工具中观察视频的 `seeking` 事件和时间线节点变化，确认正常播放没有反复跳转，未解码时没有用黑色覆盖上一帧。
 
-### 字幕字体与批量样式
+### 字幕字体、位置与批量样式
+
+预览时，`drawCaption` 根据实际换行、字宽与画布变换计算字幕范围。`captions.js` 中的 `captionDrag` 将鼠标位移换算为画幅百分比，调用 `clipSelection.selectVisible` 选中当前字幕并暂停播放，保持播放头位置。拖动期间只更新预览和位置输入框。松开鼠标后用一次 `edit` 写入所有选中字幕的相对位移，按 Esc 取消。拖动框独立于导出画布。
 
 `fonts.js` 只在点击「读取本机字体」或「刷新本机字体」时调用 [queryLocalFonts](https://developer.mozilla.org/en-US/docs/Web/API/Window/queryLocalFonts)。按字体家族去重，支持按本地化名称、家族名和 PostScript 名搜索。浏览器不支持或权限被拒时仍可手动输入已安装的家族名。字体列表仅缓存在页面内存中。
 
@@ -204,6 +206,8 @@ python3 build.py
 - **更新依赖**时，查看 `CREDITS.md` 和 `vendor/*-LICENSE`。当前内置 Mediabunny 1.66.8 和本地修改的 mp4-muxer 5.2.2。仅重打包 `clip-reader.js` 时需要 Node.js、npm 和 esbuild，完整命令见 `USER_GUIDE.md` 末尾。
 
 ## 7. 回归测试与故障定位
+
+运行 `node tests/caption-drag.cjs` 可测试预览拖动、位置同步、多选、撤销、锁轨、横竖屏和工程回读，并解码导出的 MP4 核对字幕位置。
 
 运行 `node tests/continuity.cjs` 可用 FFmpeg 生成每十秒一个关键帧的连续素材。从头播放超过 32 秒，验证两次缓存回收后仍保留当前画面所需的数据，并检查等待事件、播放器切换和测试音中断。
 

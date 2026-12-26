@@ -389,10 +389,12 @@ function drawCaption(ctx, c, w, h) {
     lines.push(line)
   }
   const lineH = size * 1.4
+  let maxWidth = 0
   lines.forEach((str, i) => {
     const y = (i - (lines.length - 1) / 2) * lineH
+    const width = c.bg || ctx.canvas===canvas ? ctx.measureText(str).width + size * 0.6 : 0
+    maxWidth = Math.max(maxWidth,width)
     if (c.bg) {
-      const width = ctx.measureText(str).width + size * 0.6
       ctx.fillStyle = '#000a'
       ctx.fillRect(-width / 2, y - lineH / 2, width, lineH)
     }
@@ -405,6 +407,11 @@ function drawCaption(ctx, c, w, h) {
     ctx.fillText(str, 0, y)
     ctx.shadowColor = 'transparent'
   })
+  if (ctx.canvas===canvas && c.opacity>0 && (c.bg || c.text.trim()) && !locked(c)) {
+    const t = ctx.getTransform(), height = lines.length*lineH
+    return {c,w,h,x:t.e,y:t.f,width:Math.abs(t.a)*maxWidth+Math.abs(t.c)*height,
+      height:Math.abs(t.b)*maxWidth+Math.abs(t.d)*height}
+  }
 }
 function compose(target, clips, getElement) {
   const ctx = target.getContext('2d')
@@ -413,6 +420,7 @@ function compose(target, clips, getElement) {
   // Keep the same project framing for custom output sizes of another aspect.
   const aspect = aspectValue(project.ratio)
   let w = target.width, h = target.height
+  let captionBox
   ctx.save()
   if (!validSize([w,h], project.ratio)) {
     w = Math.min(w, h*aspect)
@@ -427,11 +435,12 @@ function compose(target, clips, getElement) {
     if (c.track !== 2 && (!el || el.tagName === 'AUDIO' || el.readyState < 2 || el.complete === false))
       continue
     ctx.save()
-    ctx.translate(w * (0.5 + c.x / 100), h * (0.5 + c.y / 100))
+    const pos = target===canvas && c.track===2 ? captionDrag.position(c) : c
+    ctx.translate(w * (0.5 + pos.x / 100), h * (0.5 + pos.y / 100))
     ctx.rotate((c.rotation * Math.PI) / 180)
     ctx.scale(((c.flipX ? -1 : 1) * c.scale) / 100, ((c.flipY ? -1 : 1) * c.scale) / 100)
     ctx.globalAlpha = c.opacity / 100
-    if (c.track === 2) drawCaption(ctx, c, w, h)
+    if (c.track === 2) captionBox = drawCaption(ctx, c, w, h)
     else {
       const mw = el.videoWidth || el.naturalWidth,
         mh = el.videoHeight || el.naturalHeight
@@ -455,6 +464,7 @@ function compose(target, clips, getElement) {
     ctx.restore()
   }
   ctx.restore()
+  return captionBox
 }
 function mediaElement(m) {
   const el = document.createElement(m.kind === 'image' ? 'img' : m.kind)
@@ -546,7 +556,7 @@ function paint(clips = active(now)) {
   const frame = frameIndex(now)
   const layers = clips.map(c => c.id).join('/')
   if (playing && frame === paintedFrame && layers === paintedLayers) return
-  compose(canvas, clips, c => players.get(previewKey(c)))
+  captionDrag.show(compose(canvas, clips, c => players.get(previewKey(c))))
   paintedFrame = frame
   paintedLayers = layers
 }
@@ -1163,7 +1173,8 @@ function inspector() {
     )
   const toggle = (key, n, label) =>
     `<button class="${c[key] ? 'active' : ''}" title="${label}" data-toggle="${key}">${n ? icon(n) : label}</button>`
-  const pos = field('位置', num('x', -150, 150, '', 'X') + num('y', -150, 150, '', 'Y'))
+  const pos = field('位置', num('x', -150, 150, '', 'X', text ? 0.1 : 1) +
+    num('y', -150, 150, '', 'Y', text ? 0.1 : 1))
   function group(title, html, values) {
     const g = document.createElement('div')
     g.className = 'group'
@@ -1278,6 +1289,7 @@ function inspector() {
           ) +
           field('效果', toggle('shadow', null, '阴影') + toggle('bg', null, '背景')) +
           pos +
+          '<p class="hint">拖动预览画面中的字幕可' + (multi ? '整体移动所选字幕' : '调整位置') + '。</p>' +
           slider('不透明度', 'opacity', 0, 100),
         {
           font: 'sans-serif',
@@ -1940,6 +1952,11 @@ new ResizeObserver(() => {
   if (project) timeline()
 }).observe(viewport)
 document.addEventListener('keydown', (e) => {
+  if (captionDrag.active) {
+    if (e.key==='Escape') captionDrag.cancel()
+    e.preventDefault()
+    return
+  }
   if (dialog.open || !project || busy || exporting || e.isComposing) return
   if (assetSelection.keyboard(e)) return
   if (e.key === 'Escape') {
