@@ -169,6 +169,7 @@ async function openProject(p, link = null, supplied = new Map()) {
   selected = p.clips[0]?.id
   now = clamp(p.pos, 0, duration())
   tab = propTab = 0
+  phoneEditor.reset()
   snapping = p.snapping!==false
   $('#snap').classList.toggle('active',snapping)
   $('#zoom').value = 0
@@ -462,6 +463,7 @@ $('#project').onclick = () => menu($('#project'), [
   ['file-plus-2', '新建空白项目', () => nameDialog(true)],
   ['folder-open', '打开工程文件', () => openDisk()],
   ['ratio', '工程设置', () => projectSettings()],
+  ...(phoneEditor.enabled ? [['ratio','画幅 · '+project.ratio,()=>aspectMenu($('#project'))]] : []),
   ['save', '保存工程', () => saveToDisk()],
   ['save', window.showDirectoryPicker ? '另存到新工程文件夹…' : '工程另存为…', () => saveToDisk(true)],
   ['download', '下载工程副本', () => saveToDisk(false,true)],

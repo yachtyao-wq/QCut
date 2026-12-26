@@ -76,6 +76,7 @@ const assetSelection = (() => {
       now = start
       if (+zoom.value===0 && duration()>fitDuration) fitScale()
     })
+    phoneEditor.show('timeline')
     follow()
     toast('已按素材库顺序添加 '+clips.length+' 个片段')
   }

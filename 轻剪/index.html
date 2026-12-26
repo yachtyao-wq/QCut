@@ -62,7 +62,7 @@
   <i class="sep"></i>
   <button id="export" class="primary"><i data-icon="upload"></i>导出</button>
 </header>
-<main>
+<main data-panel="timeline">
   <div id="work">
     <section class="library">
       <nav id="libNav"></nav>
@@ -73,6 +73,7 @@
       <div class="playerTop"><b>播放器</b><div class="spacer"></div><button id="settings" title="工程设置">工程设置</button><button id="aspect" title="切换画幅"><i data-icon="ratio"></i><span>16:9</span><i data-icon="chevron-down"></i></button></div>
       <div id="stage">
         <canvas width="1280" height="720"></canvas>
+        <button id="emptyPreview"><i data-icon="folder-plus"></i><span>选择素材开始剪辑</span></button>
         <div id="captionLayer"><div id="captionHandle" title="拖动字幕调整位置" hidden></div></div>
       </div>
       <div class="transport">
@@ -89,7 +90,7 @@
     </section>
     <section id="inspector"></section>
   </div>
-  <div id="resize"></div>
+  <div id="resize" title="拖动调整预览和面板高度"></div>
   <section id="timeline">
     <div class="toolbar">
       <button id="undo" title="撤销 (⌘/Ctrl Z)"><i data-icon="undo-2"></i></button>
@@ -110,6 +111,7 @@
       <button id="less" title="缩小时间线 (−)"><i data-icon="circle-minus"></i></button>
       <input id="zoom" type="range" aria-label="时间线缩放" min="-30" max="120" value="0">
       <button id="more" title="放大时间线 (+)"><i data-icon="circle-plus"></i></button>
+      <button id="editMenu" title="更多剪辑工具"><i data-icon="ellipsis"></i></button>
     </div>
     <div id="tracks">
       <div id="headers" class="lanes"></div>
@@ -124,6 +126,14 @@
       </div></div>
     </div>
   </section>
+  <nav id="phoneNav" aria-label="剪辑面板">
+    <button data-panel="timeline"><i data-icon="film"></i>时间线</button>
+    <button data-panel="library" data-tab="0"><i data-icon="clapperboard"></i>素材</button>
+    <button data-panel="library" data-tab="1"><i data-icon="music-2"></i>音频</button>
+    <button data-panel="library" data-tab="2"><i data-icon="captions"></i>字幕</button>
+    <button data-panel="library" data-tab="3"><i data-icon="blend"></i>滤镜</button>
+    <button data-panel="inspector"><i data-icon="sliders-horizontal"></i>属性</button>
+  </nav>
 </main>
 <div id="popup" hidden></div>
 <dialog></dialog>

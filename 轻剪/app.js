@@ -50,8 +50,8 @@ function menu(anchor, items) {
     .join('')
   pop.hidden = false
   pop.style.left = clamp(r.left, 6, innerWidth - pop.offsetWidth - 6) + 'px'
-  pop.style.top =
-    (r.bottom + pop.offsetHeight + 6 > innerHeight ? r.top - pop.offsetHeight - 4 : r.bottom + 5) + 'px'
+  const y = r.bottom + pop.offsetHeight + 6 > innerHeight ? r.top - pop.offsetHeight - 4 : r.bottom + 5
+  pop.style.top = Math.max(5, Math.min(y, innerHeight - pop.offsetHeight - 5)) + 'px'
   Array.from(pop.children).forEach(
     (b, i) =>
       (b.onclick = () => {
@@ -323,6 +323,7 @@ function buttons() {
   $('#copy').disabled = multi || !video || locked(video)
   $('#split').disabled = multi
   $('#export').disabled = $('#play').disabled = !duration()
+  $('#emptyPreview').hidden = !!project.clips.length
 }
 function render() {
   clipSelection.syncSelection()
@@ -347,15 +348,17 @@ function render() {
 function sizeFor(side) {
   return dimensions(project.ratio, side)
 }
-$('#aspect').onclick = () =>
+$('#aspect').onclick = () => aspectMenu($('#aspect'))
+function aspectMenu(anchor) {
   menu(
-    $('#aspect'),
+    anchor,
     [...ratios.map((r) => [
       r === project.ratio ? 'check' : 'ratio',
       r,
       () => edit(() => setFormat(r, project.fps, dimensions(r, Math.min(...project.size)))),
     ]), ['ratio', '自定义画幅…', () => projectSettings(true)]],
   )
+}
 
 // Canvas compositing is shared by preview and export.
 const canvas = $('canvas')
@@ -790,10 +793,21 @@ $('#mute').onclick = () => {
   $('#mute').innerHTML = icon(muted ? 'volume-x' : 'volume-2')
   sync()
 }
-$('#full').onclick = () =>
-  document.fullscreenElement ? document.exitFullscreen() : $('#player').requestFullscreen()
-document.onfullscreenchange = () =>
-  ($('#full').innerHTML = icon(document.fullscreenElement ? 'minimize' : 'maximize'))
+function updateFullscreen() {
+  const expanded = document.fullscreenElement || $('#player').classList.contains('expanded')
+  $('#full').innerHTML = icon(expanded ? 'minimize' : 'maximize')
+  $('#full').title = expanded ? '退出全屏' : '全屏预览'
+}
+$('#full').onclick = async () => {
+  const player = $('#player')
+  if (document.fullscreenElement) return document.exitFullscreen()
+  if (!player.classList.contains('expanded') && document.fullscreenEnabled && player.requestFullscreen) {
+    try { await player.requestFullscreen(); return } catch { /* Fall back to filling the page. */ }
+  }
+  player.classList.toggle('expanded')
+  updateFullscreen()
+}
+document.onfullscreenchange = updateFullscreen
 
 // Media bin and timeline insertion.
 const lib = $('#lib'),
@@ -817,6 +831,7 @@ function renderLibrary() {
         renderLibrary()
       }),
   )
+  phoneEditor.highlight()
   if (tab === 2) {
     lib.innerHTML = '<button class="import">' + icon('plus') + '添加字幕</button>'
     $('.import').onclick = () => addText()
@@ -834,7 +849,7 @@ function renderLibrary() {
   const items = project.assetIds.map((id) => media.get(id)).filter((m) => m && (m.kind === 'audio') === !!tab)
   lib.innerHTML = `<button class="import">${icon('plus')}导入${tab ? '音频' : '素材'}</button>
  <div class="row libTitle"><b>${tab ? '我的音频' : '项目素材'}</b><span>${items.length}</span><div class="spacer"></div><button title="网格视图" class="${listMode ? '' : 'active'}">${icon('layout-grid')}</button><button title="列表视图" class="${listMode ? 'active' : ''}">${icon('list')}</button></div>
- <div class="grid ${listMode ? 'list' : ''}"></div>${items.length ? '' : '<div class="empty">' + icon(tab ? 'music-2' : 'folder-plus') + '拖放文件到这里导入</div>'}`
+ <div class="grid ${listMode ? 'list' : ''}"></div>${items.length ? '' : '<div class="empty">' + icon(tab ? 'music-2' : 'folder-plus') + (phoneEditor.enabled ? '点上方按钮导入，再点素材上的 ＋ 添加到时间线' : '拖放文件到这里导入') + '</div>'}`
   $('.import').onclick = choose
   $$('.libTitle button').forEach(
     (b, i) =>
@@ -1054,6 +1069,7 @@ function addClip(c) {
     now = c.start
     if (project.clips.length === 1 || (+zoom.value === 0 && duration() > fitDuration)) fitScale()
   })
+  phoneEditor.show(c.track === 2 ? 'inspector' : 'timeline')
   follow()
 }
 function addText(i = 0) {
@@ -1067,7 +1083,9 @@ function addText(i = 0) {
   const c = clip(null, 2, start, len, '输入字幕')
   Object.assign(c, captions.style(i), project.captionPosition)
   addClip(c)
-  $('textarea')?.select()
+  const text = $('#inspector textarea')
+  text?.select()
+  if (phoneEditor.enabled) text?.scrollIntoView({block:'nearest'})
 }
 $('#addText').onclick = () => addText()
 $('#copy').onclick = () => {
@@ -1636,6 +1654,7 @@ function timeline() {
   const headers = $('#headers')
   $('#rippleDelete').setAttribute('aria-pressed',String(project.rippleDelete===true))
   headers.innerHTML = '<button id="allMedia" title="全选所有未锁定音视频轨 (⌘ / Ctrl + Shift + A)">全选音视频</button>'
+  if (phoneEditor.enabled) $('#allMedia').textContent = '全选'
   $('#allMedia').onclick = () => clipSelection.all()
   $('#allMedia').disabled = !project.clips.some(c=>c.track!==2 && !locked(c))
   const extra = project.clips.some(c => c.track === 4)
@@ -1672,6 +1691,7 @@ function timeline() {
     all.disabled = !!tr.lock || !project.clips.some(c=>c.track===i)
     all.onclick = () => clipSelection.all(i)
     h.querySelector('.spacer').after(all)
+    if (phoneEditor.enabled) phoneEditor.trackMenu(h, label, tr, all)
     headers.append(h)
   }
   ruler()
@@ -1841,6 +1861,21 @@ strip.onpointerdown = (e) => {
   e.preventDefault()
   const target = e.target.closest('.clip')
   if (!target) {
+    if (phoneEditor.enabled && e.pointerType==='touch' && e.target.closest('.lane')) {
+      const left = viewport.scrollLeft
+      let scrolled = false
+      drag(e,point=>{
+        const dx = point.clientX-e.clientX
+        if (!scrolled && Math.abs(dx)<6) return
+        scrolled = true
+        viewport.scrollLeft = left-dx
+      },()=>{
+        if (scrolled) return
+        if (clipSelection.count) clipSelection.clear()
+        seek(tAt(e.clientX))
+      })
+      return
+    }
     if (clipSelection.count && e.target.closest('.lane')) clipSelection.clear()
     seek(tAt(e.clientX))
     drag(e, (v) => seek(tAt(v.clientX)))
@@ -1871,7 +1906,7 @@ strip.onpointerdown = (e) => {
     e,
     (v) => {
       const dx = (v.clientX - e.clientX) / pixels
-      if (!changed && Math.hypot(v.clientX - e.clientX, v.clientY - e.clientY) < 3) return
+      if (!changed && Math.hypot(v.clientX - e.clientX, v.clientY - e.clientY) < (e.pointerType==='touch' ? 7 : 3)) return
       changed = true
       if (trim) {
         const others = laneClips(o.track, o.id)
@@ -1941,10 +1976,21 @@ strip.onpointerdown = (e) => {
   )
 }
 strip.ondblclick = (e) => {
-  if (current()?.track === 2 && e.target.closest('.clip')) $('textarea')?.select()
+  if (!e.target.closest('.clip') || !current()) return
+  phoneEditor.show('inspector')
+  if (current().track === 2) $('textarea')?.select()
 }
 $('#resize').onpointerdown = (e) => {
   const height = $('#timeline').offsetHeight
+  if (phoneEditor.enabled) {
+    const main = $('main')
+    const available = main.clientHeight - $('#phoneNav').offsetHeight - $('#resize').offsetHeight
+    drag(e,point=>{
+      const px = clamp(height + e.clientY - point.clientY, 200, Math.max(200,available-150))
+      main.style.setProperty('--phone-height',px+'px')
+    })
+    return
+  }
   drag(e, (v) => {
     document.documentElement.style.setProperty(
       '--timeH',
@@ -1956,6 +2002,10 @@ new ResizeObserver(() => {
   if (project) timeline()
 }).observe(viewport)
 document.addEventListener('keydown', (e) => {
+  if (e.key==='Escape' && $('#player').classList.contains('expanded') && !captionDrag.active) {
+    $('#full').click()
+    return
+  }
   if (captionDrag.active) {
     if (e.key==='Escape') captionDrag.cancel()
     e.preventDefault()
@@ -2052,3 +2102,95 @@ async function separateAudio(c) {
   toast('原声已分离到 A' + (tr - 2) + (audio.volume ? '' : '，当前音量为 0'))
 }
 $('#separate').onclick = () => separateAudio(current())
+
+// Phone panels share the desktop controls and project state. Keep the timeline
+// laid out behind other panels so its zoom and scroll position survive a switch.
+const phoneEditor = (() => {
+  const query = matchMedia('(max-width: 760px), (pointer: coarse) and (max-width: 1024px) and (max-height: 600px)')
+  const main = $('main'), nav = $('#phoneNav')
+  const tools = {undo:'撤销',redo:'重做',split:'分割',copy:'复制',delete:'删除',less:'缩小',more:'放大',editMenu:'更多'}
+  for (const [id,label] of Object.entries(tools)) $('#'+id).dataset.short = label
+
+  function highlight() {
+    for (const button of nav.children) {
+      const on = button.dataset.panel===main.dataset.panel &&
+        (button.dataset.tab==null || +button.dataset.tab===tab)
+      button.classList.toggle('active',on)
+      button.setAttribute('aria-pressed',String(on))
+    }
+  }
+  function show(panel, index) {
+    if (!query.matches || !project) return
+    if (panel==='inspector' && !current()) {
+      const clip = active(now).find(c=>!locked(c))
+      if (!clip) return toast('请先在时间线上选择片段')
+      clipSelection.selectVisible(clip)
+    }
+    main.dataset.panel = panel
+    if (panel==='library' && index!=null) {
+      $('#libNav').children[index].click()
+    }
+    highlight()
+  }
+  function reset() {
+    main.style.removeProperty('--phone-height')
+    main.dataset.panel = project.clips.length ? 'timeline' : 'library'
+    lib.scrollTop = 0
+    highlight()
+  }
+  function resize() {
+    document.body.classList.toggle('phoneEditor',query.matches)
+    pop.hidden = true
+    if (!project) return
+    reset()
+    renderLibrary()
+    timeline()
+    follow()
+  }
+  $('#resize').ondblclick = ()=>main.style.removeProperty('--phone-height')
+  query.addEventListener('change',resize)
+  resize()
+  for (const button of nav.children) {
+    button.onclick = ()=>show(button.dataset.panel,button.dataset.tab)
+  }
+  $('#emptyPreview').onclick = ()=>{
+    const audio = tab===1
+    show('library',audio ? 1 : 0)
+    if (!project.assetIds.some(id=>(media.get(id)?.kind==='audio')===audio)) choose()
+  }
+  $('#editMenu').onclick = ()=>{
+    const items = [
+      ['captions','添加字幕',()=>addText()],
+      ['film',frameView() && zoom.value===zoom.max ? '退出逐帧放大' : '逐帧放大',()=>$('#frameZoom').click()],
+      ['between-vertical-start','适应时间线',()=>$('#fit').click()],
+      ['magnet',(snapping?'关闭':'开启')+'磁吸对齐',()=>$('#snap').click()],
+      ['between-vertical-start',(project.rippleDelete?'关闭':'开启')+'删除后吸附',()=>$('#rippleDelete').click()],
+    ]
+    if (!$('#separate').disabled) items.unshift(['audio-lines','分离音频',()=>$('#separate').click()])
+    menu($('#editMenu'),items)
+  }
+  function trackMenu(row,label,state,all) {
+    const trigger = document.createElement('button')
+    trigger.className = 'trackMenu'
+    trigger.title = label+' 轨道操作'
+    const status = state.lock ? 'lock-keyhole' : state.hidden ? 'eye-off' : state.mute ? 'volume-x' : 'chevron-down'
+    trigger.innerHTML = label+icon(status)
+    trigger.classList.toggle('active',status!=='chevron-down')
+    trigger.onclick = ()=>{
+      const options = []
+      if (!all.disabled) options.push(['check','全选'+label,()=>all.click()])
+      for (const btn of row.querySelectorAll('[data-tr]')) {
+        const key = btn.dataset.tr
+        const [symbol,off,on] = {
+          lock:['lock-keyhole','锁定','解锁'],
+          hidden:['eye','隐藏','显示'],
+          mute:['volume-2','静音','取消静音'],
+        }[key]
+        options.push([symbol,label+' · '+(state[key]?on:off),()=>btn.click()])
+      }
+      menu(trigger,options)
+    }
+    row.append(trigger)
+  }
+  return {get enabled(){return query.matches},reset,show,highlight,trackMenu}
+})()

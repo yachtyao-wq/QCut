@@ -1665,3 +1665,165 @@ body:has(.mediaSelection) #strip .clip.selected .trim { display:none }
   #saveFile { min-width:32px; height:38px }
 }
 dialog .draftNotice { font-size:13px; margin:10px 0 0; line-height:1.6; color:#b9c5d1 }
+
+/* Phone workspace. The preview stays mounted while the lower panel changes. */
+#phoneNav, #editMenu, #emptyPreview { display:none }
+body.phoneEditor:not(.atHome) {
+  --header:46px;
+  --nav:42px;
+  --dock:calc(56px + env(safe-area-inset-bottom,0px));
+  height:100dvh;
+  min-height:0;
+  overflow:hidden;
+}
+.phoneEditor header { padding:0 9px; gap:4px; background:#16171b }
+.phoneEditor #backHome { font-size:0; gap:0; width:34px; height:42px }
+.phoneEditor .brandMark { width:26px; height:26px }
+.phoneEditor #keys, .phoneEditor header .sep, .phoneEditor .saved, .phoneEditor #saveFile span,
+.phoneEditor #libNav, .phoneEditor .playerTop { display:none }
+.phoneEditor #resize {
+  grid-area:divider; display:grid; place-items:center; background:#191a1e;
+  position:relative; z-index:3;
+}
+.phoneEditor #resize:before {
+  content:''; width:52px; height:4px; border-radius:3px; background:#595c67;
+}
+.phoneEditor #resize:active:before { background:var(--mint) }
+.phoneEditor #resize:after { content:''; position:absolute; inset:-6px 18% }
+#player.expanded { position:fixed; inset:0; z-index:50; border-radius:0; background:#08080a }
+#player.expanded .playerTop { display:none }
+.phoneEditor #saveFile { width:34px; height:40px; padding:0 }
+.phoneEditor #project { height:40px; font-size:14px }
+.phoneEditor #export { min-width:62px; padding:0 10px; height:34px; gap:4px; border-radius:9px }
+.phoneEditor main {
+  --panel-height:clamp(200px,var(--phone-height, min(36dvh,360px)),calc(100% - var(--dock) - 164px));
+  height:calc(100% - var(--header));
+  min-height:0;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr) 14px var(--panel-height) var(--dock);
+  grid-template-areas:"viewer" "divider" "tools" "dock";
+  padding:0;
+}
+.phoneEditor #work { display:contents }
+.phoneEditor #player {
+  grid-area:viewer;
+  border-radius:0;
+  background:#0d0e11;
+}
+.phoneEditor #stage { margin:0; overflow:hidden; flex:1 1 0; min-height:0 }
+.phoneEditor #stage :is(canvas,#captionLayer) {
+  position:absolute;
+  inset:50% auto auto 50%;
+  transform:translate(-50%,-50%);
+}
+.phoneEditor #stage canvas { width:auto; height:auto; max-width:100%; max-height:100% }
+.phoneEditor #emptyPreview {
+  display:flex; position:relative; flex-direction:column; gap:10px; font-size:14px;
+  background:#111216; height:100%; width:100%; color:#a2aab7;
+}
+.phoneEditor #emptyPreview svg { width:36px; height:36px; color:var(--mint); stroke-width:1.5 }
+.phoneEditor .transport { height:46px; padding:0 9px; gap:0; background:#16171b }
+.phoneEditor .transport button { height:42px; width:39px; padding:0 }
+.phoneEditor .time { font-size:11px; line-height:1.4 }
+.phoneEditor #total { display:block; color:#9599a6 }
+.phoneEditor .slash { display:none }
+.phoneEditor #play { width:46px }
+.phoneEditor #play svg { width:24px; height:24px }
+.phoneEditor #timeline, .phoneEditor .library, .phoneEditor #inspector {
+  grid-area:tools; border-radius:0; border-top:1px solid #303136;
+}
+.phoneEditor main:not([data-panel="timeline"]) #timeline { visibility:hidden; pointer-events:none }
+.phoneEditor main:not([data-panel="library"]) .library,
+.phoneEditor main:not([data-panel="inspector"]) #inspector { display:none }
+.phoneEditor #phoneNav {
+  grid-area:dock;
+  height:100%;
+  display:flex;
+  padding:0 4px env(safe-area-inset-bottom,0px);
+  background:#17181d;
+  border:0;
+  border-top:1px solid #313238;
+}
+.phoneEditor #phoneNav button {
+  flex-direction:column; height:100%; gap:4px; font-size:12px;
+  color:#b8bbc6; border-radius:0;
+}
+.phoneEditor #phoneNav svg { width:20px; height:20px }
+.phoneEditor #phoneNav button.active { color:var(--mint); background:linear-gradient(#38e3cc13,transparent) }
+.phoneEditor #phoneNav button.active:after { top:0; bottom:auto; width:26px }
+.phoneEditor #lib, .phoneEditor #inspector .scroll { padding:10px 14px 18px; overscroll-behavior:contain }
+.phoneEditor #inspector .scroll { padding-top:0 }
+.phoneEditor #inspector nav button { font-size:14px; flex:1 }
+.phoneEditor #lib .import { height:42px; font-size:14px }
+.phoneEditor #lib .empty { height:auto; min-height:0; padding:20px 5px; text-align:center }
+.phoneEditor #lib .grid:not(.list) { grid-template-columns:repeat(auto-fill,minmax(min(138px,46%),1fr)); gap:12px }
+.phoneEditor #lib .libTitle button { height:36px; min-width:34px }
+.phoneEditor #lib .thumb .plus, .phoneEditor #lib .thumb .options { width:32px; height:32px }
+.phoneEditor #lib .thumb .plus { bottom:4px; right:4px }
+.phoneEditor #lib .thumb .options { top:4px; right:4px }
+.phoneEditor #lib .captionSummary button, .phoneEditor #inspector .captionSummary button { font-size:13px; height:40px; padding:0 6px }
+.phoneEditor #work #inspector .captionPanel { display:none }
+.phoneEditor #inspector .box, .phoneEditor #inspector .field select { height:36px }
+.phoneEditor #inspector .box input { font-size:16px }
+.phoneEditor #inspector .field input[type=range] { height:36px }
+.phoneEditor #inspector .field input[type=range]+.box { max-width:76px }
+.phoneEditor #lib .list .thumb { width:122px }
+.phoneEditor #lib .list .thumb .options { top:0 }
+.phoneEditor #lib .list .thumb .plus { bottom:0 }
+.phoneEditor #inspector .field { min-height:44px }
+.phoneEditor #inspector textarea { font-size:16px }
+.phoneEditor #inspector .field button, .phoneEditor #inspector .groupTitle button { min-width:36px; min-height:36px }
+.phoneEditor #popup { overflow:auto; max-height:calc(100dvh - 16px); max-width:96vw }
+.phoneEditor #popup button { height:41px; padding:0 14px; font-size:14px }
+.phoneEditor #toast { pointer-events:none; width:max-content; text-align:center; max-width:90vw; top:53px }
+
+/* Group secondary actions under the overflow and track menus. */
+.phoneEditor .toolbar { height:50px; padding:0 3px; gap:0; overflow:hidden }
+.phoneEditor .toolbar > :not([data-short]) { display:none }
+.phoneEditor #editMenu, .phoneEditor .toolbar button[data-short] {
+  display:flex; flex:1; min-width:0; padding:0; height:100%;
+  flex-direction:column; font-size:11px; gap:3px;
+}
+.phoneEditor .toolbar [data-short]:after { content:attr(data-short) }
+.phoneEditor .toolbar button svg { width:18px; height:18px }
+.phoneEditor #tracks { --ruler:29px; --subtitle:clamp(30px,5dvh,44px); --gap:3px; background:#131418 }
+.phoneEditor #headers { width:54px; border-color:#34363c }
+.phoneEditor #headers, .phoneEditor #strip { padding-bottom:3px }
+.phoneEditor #allMedia { min-width:0; padding:0; font-size:12px; height:100%; color:#b5bac5 }
+.phoneEditor .trackHead:has(.trackAll) { padding:0; gap:0 }
+.phoneEditor .trackHead > :not(.trackMenu) { display:none }
+.phoneEditor .trackHead .trackMenu {
+  display:flex; width:100%; height:100%; padding:0; gap:3px;
+  font-size:12px; font-weight:550; color:#d3d7e1;
+}
+.phoneEditor .trackHead .trackMenu.active { color:var(--mint) }
+.phoneEditor .trackHead .trackMenu svg { width:13px; height:13px }
+.phoneEditor #viewport { scrollbar-width:none; overscroll-behavior:contain }
+.phoneEditor #viewport::-webkit-scrollbar { display:none }
+.phoneEditor .clipName { height:18px; font-size:11px; gap:4px; padding:0 5px }
+.phoneEditor .clip .clipName svg { display:none }
+.phoneEditor [data-track="2"] .clipName { height:100% }
+.phoneEditor .clip:not(.selected) .trim { pointer-events:none }
+.phoneEditor .clip.selected .trim { width:min(14px,24%) }
+.phoneEditor .clip.selected .clipName { padding-left:16px }
+.phoneEditor .tick { top:5px }
+@media (max-height:620px) {
+  body.phoneEditor:not(.atHome) { --dock:calc(50px + env(safe-area-inset-bottom,0px)); --header:42px }
+  .phoneEditor .toolbar { height:44px }
+  .phoneEditor .transport { height:42px }
+  .phoneEditor #tracks { --subtitle:27px; --ruler:25px; --gap:2px }
+  .phoneEditor .clipName { height:15px }
+}
+@media (orientation:landscape) and (min-width:540px) {
+  .phoneEditor #resize { display:none }
+  .phoneEditor main {
+    grid-template-columns:minmax(0,1fr) minmax(310px,49%);
+    grid-template-rows:minmax(0,1fr) var(--dock);
+    grid-template-areas:"viewer tools" "viewer dock";
+    padding-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px);
+  }
+  .phoneEditor .transport button { width:32px }
+  .phoneEditor #play { width:34px }
+  .phoneEditor .transport { padding:0 5px }
+  .phoneEditor .time { font-size:10px }
+}
