@@ -24,13 +24,13 @@ const recordings = (() => {
   }
   // Repackage encoded packets without a decode/encode round trip. Keep the
   // audio packets that straddle a video keyframe, including negative AAC PTS.
-  async function remux(parts,video,check) {
+  async function remux(parts,video,check,audioEnd) {
     const {Input,BlobSource,MP4,EncodedPacketSink,EncodedVideoPacketSource,EncodedAudioPacketSource,
       Output,BufferTarget,Mp4OutputFormat} = ClipReader
     const target = new BufferTarget()
     const format = new Mp4OutputFormat({fastStart:video ? 'fragmented' : 'in-memory'})
     const output = new Output({target,format})
-    let streams, mime, audioEnd
+    let streams, mime
     let slice = performance.now()
     try {
       for (const {file,offset} of parts) {
@@ -91,7 +91,7 @@ const recordings = (() => {
         } finally { input.dispose() }
       }
       await output.finalize()
-      return {data:target.buffer,mime}
+      return {data:target.buffer,mime,audioEnd}
     } finally {
       if (output.state==='started') await output.cancel()
     }
@@ -128,7 +128,7 @@ const recordings = (() => {
   function register(clips) {
     const first = clips[0]
     if (!name(first) || !clips.every(smallSegment) || first.speed!==1 || (!liveCapture.active && first.mid===clips.at(-1).mid)) return
-    const run = {key:'recording-'+first.id, origin:first.start-first.offset,clips,index:0,until:-Infinity}
+    const run = {key:'recording-'+first.id, origin:first.start-first.offset,clips,index:0,until:-Infinity,starts:[]}
     for (const c of clips) byClip.set(c,run)
   }
   function start() {
@@ -187,7 +187,7 @@ const recordings = (() => {
       const c = run.clips[run.index]
       const offset = c.start-c.offset-run.origin
       const check = ()=>{ if (run.closed) throw Error('预览已停止') }
-      const part = await remux([{file:media.get(c.mid).file,offset}],true,check)
+      const part = await remux([{file:media.get(c.mid).file,offset}],true,check,run.audioEnd)
       check()
       if (!run.buffer) {
         run.mime = part.mime
@@ -197,6 +197,8 @@ const recordings = (() => {
       }
       if (run.mime!==part.mime) throw Error('分段编码发生变化')
       run.buffer.appendBuffer(part.data)
+      run.audioEnd = part.audioEnd
+      run.starts.push(offset)
       do {
         run.until = end(run.clips[run.index++])
       } while (run.clips[run.index]?.mid===c.mid)
@@ -212,11 +214,25 @@ const recordings = (() => {
       run.position = run.el.currentTime
       run.progress = performance.now()
     } else if (performance.now()-run.progress>1500) return fallback(run)
-    if (run.buffer && !run.buffer.updating && !run.busy && run.ms.readyState==='open' &&
-        run.el.currentTime-(run.removed || 0)>18) {
-      run.removed = run.el.currentTime-8
-      try { run.buffer.remove(0,run.removed) } catch { fallback(run) }
-    } else pump(run)
+    // MSE can extend a removal through the next video keyframe. Never
+    // cut into a GOP needed by the playhead. Keep the preceding file and
+    // at least eight seconds of history, in the media element's timebase.
+    if (run.buffer && !run.buffer.updating && !run.busy && run.ms.readyState==='open') {
+      const time = run.el.currentTime
+      let drop = 0
+      while (drop+2<run.starts.length && run.starts[drop+2]<=time &&
+             run.starts[drop+1]<=time-8) drop++
+      if (drop) {
+        // Stop short of the boundary to tolerate MP4 timestamp rounding.
+        const cutoff = run.starts[drop]-.1
+        run.starts.splice(0,drop)
+        if (cutoff>0) {
+          try { run.buffer.remove(0,cutoff) } catch { fallback(run) }
+          return
+        }
+      }
+    }
+    pump(run)
   }
   function retire(key) {
     if (!key.startsWith('recording-')) return false
