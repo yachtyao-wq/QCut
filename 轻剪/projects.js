@@ -1,6 +1,11 @@
 'use strict'
 // Keep the original database name/version so existing drafts stay visible.
 const home = $('#home')
+// A phone can expose desktop pickers even when its file provider cannot write folders.
+const mobileProjects = navigator.userAgentData?.mobile ||
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+  (navigator.maxTouchPoints > 1 && (navigator.platform === 'MacIntel' ||
+    matchMedia('(max-width: 760px), (max-height: 540px)').matches))
 let recent = [], disk = null, writes = Promise.resolve(), revision = 0, busy = false
 const fileOptions = { types: [{ description: '央视频轻剪工程', accept: { 'application/json': ['.qjian'] } }] }
 const diskKey = id => 'file:' + id
@@ -82,6 +87,8 @@ function persist(writeFile = true) {
         !ok ? (payload ? '工程已写入 · 无本地草稿' : '本机草稿未保存') :
         link ? '已自动保存 · 工程文件' : '已自动保存 · 本机'
       status.title = failure?.message || projectLocation(link) || '历史项目保存在当前浏览器'
+      if (mobileProjects && !ok && !payload && !status.classList.contains('failed'))
+        toast('本机草稿未保存，请从项目菜单下载工程副本并保留原始素材')
       status.classList.toggle('failed', !!failure || !ok)
       if (failure) toast(failure.message)
     }
@@ -388,11 +395,16 @@ function nameDialog(create) {
     '<div class="row"><span class="hint">保存到「'+esc(projectRoot.name || '已授权目录')+'」</span><label><input type="checkbox" id="changeRoot"> 更换位置</label></div>' :
     '<p>点击创建后，请选择存放工程的上级文件夹。以后会沿用这个位置。</p>') :
     '<p>此浏览器无法创建本机工程文件夹，请使用桌面版 Chrome 或 Edge。</p>'
+  const storageOptions = mobileProjects
+    ? '<p class="draftNotice">' + (db
+      ? '自动保存到此浏览器的「历史项目」。需要备份时，可从项目菜单下载工程副本。'
+      : '当前浏览器无法自动保存。请在关闭页面前从项目菜单下载工程副本，并保留原始素材。') + '</p>'
+    : '<label class="row"><input type="checkbox" id="alsoFile" checked>'+label+'</label>' +
+      '<div id="projectLocation">'+place+'</div><p id="draftOnly" hidden>仅保留浏览器草稿，录制原件保存在本机录制服务目录。</p>'
   modal(create ? '新建项目' : '重命名项目',
     '<input type="text" aria-label="项目名称" maxlength="50" value="' + (create ? '未命名项目' : esc(project.name)) +
     '">' + (create ? '<label class="row"><input type="checkbox" id="matchFirst" checked>跟随首个视频的画幅、分辨率和帧率</label>' +
-      '<label class="row"><input type="checkbox" id="alsoFile" checked>'+label+'</label>' +
-      '<div id="projectLocation">'+place+'</div><p id="draftOnly" hidden>仅保留浏览器草稿，录制原件保存在本机录制服务目录。</p>' : ''),
+      storageOptions : ''),
     create ? '创建' : '确定', () => {
       const name = $('dialog input').value.trim()
       if (!name) return false
@@ -403,7 +415,7 @@ function nameDialog(create) {
         return
       }
       if (busy || importing || exporting || liveCapture.active) return toast('请先完成当前操作并停止录制')
-      const also = $('#alsoFile').checked, autoMatch = $('#matchFirst').checked
+      const also = !!$('#alsoFile')?.checked, autoMatch = $('#matchFirst').checked
       // Invoke the picker before awaiting draft writes, while the click is active.
       const picker = also && (folders ? chooseRoot($('#changeRoot')?.checked) :
         window.showSaveFilePicker ? chooseDestination(name) : null)
@@ -425,13 +437,18 @@ function nameDialog(create) {
         } else if (also) await saveToDisk(true, true)
       })
     })
-  if (create) $('#alsoFile').onchange = e=>{
+  if (create && !mobileProjects) $('#alsoFile').onchange = e=>{
     $('#projectLocation').hidden = !e.target.checked
     $('#draftOnly').hidden = e.target.checked
   }
+  $('dialog input').enterKeyHint = 'done'
   $('dialog input').select()
   $('dialog input').onkeydown = e => {
-    if (e.key === 'Enter' && !e.isComposing) $('dialog .primary').click()
+    if (e.key === 'Enter' && !e.isComposing) {
+      // Closing the dialog restores focus to the launcher. Don't activate it again.
+      e.preventDefault()
+      $('dialog .primary').click()
+    }
   }
 }
 $('#homeBrand').innerHTML = $('#backHome').innerHTML

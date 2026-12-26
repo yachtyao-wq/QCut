@@ -1648,3 +1648,20 @@ body:has(.mediaSelection) #strip .clip.selected { cursor: grab }
 body:has(.mediaSelection) #strip .clip.selected .trim { display:none }
 #projectLocation .row { justify-content:space-between; flex-wrap:wrap }
 #projectLocation .hint { overflow-wrap:anywhere }
+
+/* Keep the create action and project menu reachable on phones. */
+@media (max-width: 760px), (pointer: coarse) and (max-height: 540px) {
+  dialog:has(#matchFirst) { padding:18px }
+  dialog:has(#matchFirst) input[type="text"] { font-size:16px; height:42px; margin-bottom:8px }
+  dialog:has(#matchFirst) .actions { margin-top:16px }
+  dialog:has(#matchFirst) .actions button { height:42px; min-width:78px }
+  #popup { max-height:calc(100dvh - var(--header) - 12px); overflow-y:auto }
+  #project { min-width:0; padding:0 4px; gap:4px }
+  #project svg { flex:none }
+}
+@media (max-width: 480px) {
+  #backHome { font-size:0; gap:0; min-width:32px; height:38px }
+  #name { max-width:28vw }
+  #saveFile { min-width:32px; height:38px }
+}
+dialog .draftNotice { font-size:13px; margin:10px 0 0; line-height:1.6; color:#b9c5d1 }

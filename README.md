@@ -28,6 +28,7 @@ python3 server.py
 用 Chrome 打开 [http://127.0.0.1:19372/](http://127.0.0.1:19372/)。也可以用 `python3 server.py --open` 启动并打开浏览器，Mac 优先使用 Chrome。按 `Ctrl+C` 停止服务。
 
 - 每次访问先显示启动页。可新建项目、打开 .qjian 文件、搜索本机草稿或点击「试剪」进入 24 秒的静音示例。
+- 手机上新建工程默认只写当前浏览器的 IndexedDB，直接进入编辑器。需要备份时可在项目菜单选择「下载工程副本」。桌面端保持默认创建工程文件夹的流程。
 - 修改源文件后刷新页面即可。直接双击 `index.html` 会跳转到上次构建的 `央视频轻剪.html`，看不到尚未打包的修改。
 - 服务器只监听本机。它支持视频定位请求，可在另一个终端运行下面的命令。预期响应为 `206 Partial Content`，且 `Content-Length` 为 16。
 
@@ -220,6 +221,8 @@ python3 build.py
 - **更新依赖**时，查看 `CREDITS.md` 和 `vendor/*-LICENSE`。当前内置 Mediabunny 1.66.8 和本地修改的 mp4-muxer 5.2.2。仅重打包 `clip-reader.js` 时需要 Node.js、npm 和 esbuild，完整命令见 `USER_GUIDE.md` 末尾。
 
 ## 7. 回归测试与故障定位
+
+运行 `node tests/mobile.cjs` 可测试手机触控新建、键盘确认、禁用本机存储、导入图片、刷新后恢复草稿和主动下载备份。默认使用 Chrome。安装 Playwright WebKit 后可设置 `QJ_WEBKIT=1` 复测，测试会使用独立临时浏览器配置。
 
 运行 `node tests/caption-drag.cjs` 可测试预览拖动、位置同步、多选、撤销、锁轨、横竖屏和工程回读，并解码导出的 MP4 核对字幕位置。
 
