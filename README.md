@@ -115,6 +115,8 @@ curl -sS -D - -o /dev/null -r 0-15 http://127.0.0.1:19372/assets/waves.mp4
 
 预览时，`drawCaption` 根据实际换行、字宽与画布变换计算字幕范围。`captions.js` 中的 `captionDrag` 将鼠标位移换算为画幅百分比，调用 `clipSelection.selectVisible` 选中当前字幕并暂停播放，保持播放头位置。拖动期间只更新预览和位置输入框。松开鼠标后用一次 `edit` 写入所有选中字幕的相对位移，按 Esc 取消。拖动框独立于导出画布。
 
+`project.captionPosition` 保存最近手动设置的字幕 X、Y，与工程和撤销记录一起保存。拖动结束、输入坐标、重置字幕时更新，多选拖动以抓住的字幕为准。`addText` 为新字幕复制该坐标。旧工程仅有一组不同于初始值的坐标时沿用该组，否则使用 (0, 34)。
+
 `fonts.js` 只在点击「读取本机字体」或「刷新本机字体」时调用 [queryLocalFonts](https://developer.mozilla.org/en-US/docs/Web/API/Window/queryLocalFonts)。按字体家族去重，支持按本地化名称、家族名和 PostScript 名搜索。浏览器不支持或权限被拒时仍可手动输入已安装的家族名。字体列表仅缓存在页面内存中。
 
 每条字幕的 `font` 保存家族名，历史和 .qjian 读取时统一校验。旧工程默认使用 `sans-serif`。预览和成片都用 `drawCaption` 绘制，按所选字体、苹方、微软雅黑、系统无衬线字体的顺序匹配。切换预设保留字体，分组重置恢复默认。工程不嵌入字体文件。

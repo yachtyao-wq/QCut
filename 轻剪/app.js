@@ -164,6 +164,7 @@ function initSample() {
       sample: true,
     })
 }
+const defaultCaptionPosition = Object.freeze({ x: 0, y: 34 })
 function clip(mid, track, start, len, text) {
   return {
     id: uid(),
@@ -193,7 +194,7 @@ function clip(mid, track, start, len, text) {
       ? {
           text,
           size: 42,
-          y: 34,
+          ...defaultCaptionPosition,
           color: '#ffffff',
           bold: true,
           italic: false,
@@ -263,6 +264,7 @@ function blank(name, demo = false) {
     size: [1920, 1080],
     autoMatch: !demo,
     rippleDelete: false,
+    captionPosition: { ...defaultCaptionPosition },
     demo,
     assetIds: demo ? sample.map((s) => s[0]) : [],
     pos: demo ? 3.2 : 0,
@@ -278,8 +280,8 @@ function store(name, mode = 'readonly') {
   return db.transaction(name, mode).objectStore(name)
 }
 function snapshot() {
-  const { clips, tracks, ratio, size, fps, autoMatch } = project
-  return structuredClone({ clips, tracks, ratio, size, fps, autoMatch, selected, now, selection: clipSelection.snapshot() })
+  const { clips, tracks, ratio, size, fps, autoMatch, captionPosition } = project
+  return structuredClone({ clips, tracks, ratio, size, fps, autoMatch, captionPosition, selected, now, selection: clipSelection.snapshot() })
 }
 function checkpoint(s = snapshot()) {
   historyBack.push(s)
@@ -295,7 +297,8 @@ function travel(from, to) {
   clipSelection.restore(s.selection)
   now = s.now
   propTab = 0
-  Object.assign(project, { clips: s.clips, tracks: s.tracks, ratio: s.ratio, size: s.size, fps: s.fps, autoMatch: s.autoMatch })
+  Object.assign(project, { clips: s.clips, tracks: s.tracks, ratio: s.ratio, size: s.size, fps: s.fps, autoMatch: s.autoMatch,
+    captionPosition: s.captionPosition })
   render()
   save()
 }
@@ -1062,7 +1065,7 @@ function addText(i = 0) {
   const len = round(Math.min(3, next ? next.start - start : 3, tail >= frameDuration ? tail : 3))
   if (len < frameDuration) return toast('此处没有空位，请移动播放头')
   const c = clip(null, 2, start, len, '输入字幕')
-  Object.assign(c,captions.style(i))
+  Object.assign(c, captions.style(i), project.captionPosition)
   addClip(c)
   $('textarea')?.select()
 }
@@ -1184,6 +1187,7 @@ function inspector() {
       edit(() => {
         if (values.speed) setSpeed(c, 1)
         else for (const item of groupTargets) Object.assign(item, values)
+        if (text && 'x' in values) captions.rememberPosition(c)
       })
     box.append(g)
   }
@@ -1289,7 +1293,7 @@ function inspector() {
           ) +
           field('效果', toggle('shadow', null, '阴影') + toggle('bg', null, '背景')) +
           pos +
-          '<p class="hint">拖动预览画面中的字幕可' + (multi ? '整体移动所选字幕' : '调整位置') + '。</p>' +
+          '<p class="hint">拖动预览画面中的字幕可' + (multi ? '整体移动所选字幕' : '调整位置') + '。新字幕会沿用调整后的位置。</p>' +
           slider('不透明度', 'opacity', 0, 100),
         {
           font: 'sans-serif',
@@ -1299,8 +1303,7 @@ function inspector() {
           italic: false,
           shadow: true,
           bg: false,
-          x: 0,
-          y: 34,
+          ...defaultCaptionPosition,
           opacity: 100,
         },
       )
@@ -1333,6 +1336,7 @@ function inspector() {
         $('#length').textContent = c.len
         timeline()
       } else for (const item of groupTargets) item[key] = value
+      if (text && (key === 'x' || key === 'y')) captions.rememberPosition(c)
       for (const peer of $$('[data-key="' + key + '"]')) {
         if (e !== peer || key === 'speed') peer.value = c[key]
         if (peer.type === 'range') rangeFill(peer)

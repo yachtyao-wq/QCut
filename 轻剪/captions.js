@@ -9,6 +9,9 @@ const captions = (() => {
   const base = {size:42,color:'#ffffff',bold:true,italic:false,shadow:true,bg:false,opacity:100}
   const targets = () => current()?.track===2 ? clipSelection.targets() : []
   const all = () => clipSelection.all(2)
+  function rememberPosition({x,y}) {
+    project.captionPosition = {x,y}
+  }
   function apply(index) {
     const group = targets()
     if (!group.length) return addText(index)
@@ -36,7 +39,7 @@ const captions = (() => {
   }
   return {
     style: index=>({...base,...presets[index][1]}),
-    targets,all,panel,
+    targets,all,panel,rememberPosition,
   }
 })()
 
@@ -113,6 +116,7 @@ const captionDrag = (() => {
           item.x = tenth(clamp(item.x+x,-150,150))
           item.y = tenth(clamp(item.y+y,-150,150))
         }
+        captions.rememberPosition(c)
       })
     })
   }

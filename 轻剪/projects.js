@@ -124,6 +124,19 @@ function releaseProject() {
   historyBack.length = historyNext.length = 0
   now = 0
 }
+function readCaptionPosition(position, clips) {
+  const valid = n => Number.isFinite(n) && Math.abs(n) <= 150
+  // Older projects have no edit order. Use an adjusted position only if unambiguous.
+  if (position === undefined) {
+    for (const c of clips) {
+      if (c.track !== 2 || (c.x === defaultCaptionPosition.x && c.y === defaultCaptionPosition.y)) continue
+      if (position && (position.x !== c.x || position.y !== c.y)) return { ...defaultCaptionPosition }
+      position = c
+    }
+  }
+  return valid(position?.x) && valid(position?.y)
+    ? { x: position.x, y: position.y } : { ...defaultCaptionPosition }
+}
 async function openProject(p, link = null, supplied = new Map()) {
   const items = []
   const index = new Map(p.mediaIndex?.map(a=>[a.id,a]))
@@ -143,6 +156,7 @@ async function openProject(p, link = null, supplied = new Map()) {
     if (c.track === 2) c.font = captionFonts.normalize(c.font)
   }
   normalizeFormat(p)
+  p.captionPosition = readCaptionPosition(p.captionPosition, p.clips)
   project = p
   disk = link
   selected = p.clips[0]?.id
@@ -569,6 +583,7 @@ function decodeProject(data) {
     if (c.detached) copy.detached = true
     return copy
   })
+  draft.captionPosition = readCaptionPosition(p.captionPosition, draft.clips)
   return {draft, assets}
 }
 function chooseFiles(el) {

@@ -14,10 +14,17 @@ async function check() {
     await p.click('#demo')
     await p.waitForFunction(()=>!!project && !busy && !$('#captionHandle').hidden)
     const coords = ()=>p.evaluate(()=>laneClips(2).map(c=>[c.x,c.y]))
+    const position = ()=>p.evaluate(()=>[project.captionPosition.x,project.captionPosition.y])
     const field = key=>p.locator('#inspector input[data-key="'+key+'"]')
     const handle = p.locator('#captionHandle')
     const source = p.locator('#stage canvas')
     async function move(dx,dy,escape=false) {
+      // Undo can seek the demo video. Wait for the new composite before grabbing it.
+      await p.waitForFunction(()=>active(now).every(c=>{
+        if (source(c)?.kind!=='video') return true
+        const el = players.get(previewKey(c))
+        return el && !el.seeking && el.readyState>=2
+      }))
       const rect = await source.boundingBox()
       const b = await handle.boundingBox()
       const x = b.x+b.width/2, y = b.y+b.height/2
@@ -43,12 +50,18 @@ async function check() {
     assert.equal(await p.locator('.lane[data-track="2"] .selected').count(),1)
     await p.click('#undo')
     assert.deepEqual(await coords(),initial)
+    assert.deepEqual(await position(),[0,34])
     await p.click('#redo')
     await move(10,-4,true)
     assert.deepEqual((await coords())[0],inputs)
+    assert.deepEqual(await position(),inputs)
+    await p.click('#addText')
+    assert.deepEqual(await coords(),[inputs,inputs,[0,34],[0,34]])
+    await p.click('#undo')
     await p.click('#allCaptions')
     await move(5,-8)
     assert.deepEqual(await coords(),[[-10,2],[5,26],[5,26]])
+    assert.deepEqual(await position(),[-10,2])
     assert.equal(await p.evaluate(()=>clipSelection.count),3)
     await p.click('#undo')
     assert.deepEqual((await coords())[0],inputs)
@@ -122,8 +135,47 @@ async function check() {
     })
     assert(Math.abs(decoded[0]-.69)<.02 && Math.abs(decoded[1]-.34)<.02)
     assert.equal(decoded[2],0)
+    // Position comes from the last manual change, independent of selection and style.
+    await p.evaluate(()=>openProject(blank('位置测试')))
+    await p.click('#addText')
+    assert.deepEqual(await coords(),[[0,34]])
+    await field('x').fill('-12.5')
+    await field('y').fill('0')
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('t')
+    assert.deepEqual(await coords(),[[-12.5,0],[-12.5,0]])
+    await field('y').fill('18.6')
+    await p.click('#undo')
+    assert.deepEqual(await position(),[-12.5,0])
+    await p.click('#redo')
+    assert.deepEqual(await position(),[-12.5,18.6])
+    await p.click('#delete')
+    const saved = await p.evaluate(async()=>{
+      await persist()
+      const file = JSON.parse(manifest(project))
+      await openProject(await request(store('projects').get(project.id)))
+      return file
+    })
+    await p.click('#libNav button:nth-child(3)')
+    await p.click('#lib [data-clear]')
+    await p.click('#lib [data-look="1"]')
+    assert.deepEqual(await coords(),[[-12.5,0],[-12.5,18.6]])
+    assert.equal(await p.evaluate(()=>current().color),'#ffdf65')
+    await p.evaluate(data=>openProject(decodeProject(data).draft),saved)
+    await p.click('#addText')
+    assert.deepEqual(await coords(),[[-12.5,0],[-12.5,18.6]])
+    await p.click('#inspector [title="重置字幕内容"]')
+    await p.click('#addText')
+    assert.deepEqual(await coords(),[[-12.5,0],[0,34],[0,34]])
+    const legacy = await p.evaluate(data=>{
+      delete data.project.captionPosition
+      const one = decodeProject(data).draft.captionPosition
+      data.project.clips.push({...data.project.clips[0],x:10,start:3})
+      return [one,decodeProject(data).draft.captionPosition]
+    },saved)
+    assert.deepEqual(legacy,[{x:-12.5,y:0},{x:0,y:34}])
     assert.deepEqual(errors,[])
-    console.log('通过预览拖动字幕、位置同步、撤销重做、取消、批量移动、竖屏、多行、工程回读和导出位置测试')
+    console.log('通过预览拖动字幕、新字幕位置继承、重置、旧工程兼容、撤销重做、取消、批量移动、竖屏、多行、工程回读和导出位置测试')
   } finally {await browser.close()}
 }
 check().catch(e=>{console.error(e);process.exitCode=1})
