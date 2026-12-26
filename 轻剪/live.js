@@ -12,19 +12,110 @@ const liveCapture = (() => {
   let state = null, pairing = '', lastFolder = '', lastNotice = '', lastProject = null
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 
-  function connect() {
-    const popup = window.open(base+'/pair.html','_blank','popup,width=480,height=340')
+  const wakeURL = 'qcut-recorder://start'
+  const popupOptions = 'popup,width=490,height=390'
+  const platform = navigator.userAgentData?.platform || navigator.platform
+  const desktop = !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) &&
+    !(/Mac/i.test(platform) && navigator.maxTouchPoints>1)
+  const canLaunch = desktop && /Win|Mac/i.test(platform)
+  function helpPanel() {
+    if (!desktop) return '<div id="runtimeHelp" class="runtimeHelp" hidden>手机端暂不支持本机拉流录制。请在电脑上打开央视频轻剪，安装 Windows 或 macOS 录制环境。</div>'
+    const mac = /Mac/i.test(platform)
+    const link = isMac=>isMac ?
+      '<a download href="downloads/qcut-macos.zip">下载 macOS 版</a>' :
+      '<a download href="downloads/qcut-windows-x64.zip">下载 Windows 版</a>'
+    return `<div id="runtimeHelp" class="runtimeHelp" hidden>
+      <strong>安装或更新本机录制环境</strong>
+      <div>${link(mac)}${link(!mac)}</div>
+      <p>完整解压到固定目录。Windows 双击 Install-QCut.cmd。Mac 建议放在用户的「应用程序」目录，双击 Install-QCut.command。安装后回到这里重试，直播地址和分段设置会保留。</p>
+      <p>已安装却未启动？请允许打开应用、弹窗和本机网络访问，或双击解压目录里的 Start-QCut 手动启动。</p>
+    </div>`
+  }
+  // A read-only probe works with older portable services too. It never sends
+  // the pairing grant or stream address. Authorization still uses pair.html.
+  async function reachable() {
+    const controller = new AbortController()
+    const timer = setTimeout(()=>controller.abort(),750)
+    try {
+      const response = await fetch(base+'/pair.html',{
+        method:'HEAD', mode:'no-cors', credentials:'omit', cache:'no-store', referrerPolicy:'no-referrer',
+        signal:controller.signal,
+      })
+      return response.ok || response.type==='opaque'
+    } catch { return false }
+    finally { clearTimeout(timer) }
+  }
+  async function prepare(form,feedback,help,restartLocal=false) {
+    const active = ()=>form.isConnected && dialog.open
+    let popup
+    if ((!same || restartLocal) && !(await reachable())) {
+      if (!active()) return false
+      pairing = ''
+      if (!canLaunch) {
+        help.hidden = false
+        throw Error(desktop ? '未连接本机服务。请先手动启动录制服务。' : '当前设备无法启动电脑录制服务。')
+      }
+      feedback.textContent = '正在唤起本机录制服务，请确认打开 QCut Recorder…'
+      // The dedicated window keeps an unhandled protocol out of the editor.
+      popup = window.open(wakeURL,'_blank',popupOptions)
+      if (!popup) {
+        help.hidden = false
+        throw Error('浏览器拦截了启动窗口。请允许本站弹窗后重试。')
+      }
+      const close = ()=>{ if (!popup.closed) popup.close() }
+      dialog.addEventListener('close',close,{once:true})
+      try {
+        try {
+          if (popup.location.href==='about:blank') {
+            popup.document.title = '央视频轻剪 · 启动录制服务'
+            popup.document.body.textContent = '正在启动本机录制服务。请允许打开应用。如未安装，请返回剪辑页查看安装说明。'
+          }
+        } catch { /* The browser may already be handing the URL to the OS. */ }
+        const started = Date.now()
+        let ready = false
+        while (active() && Date.now()-started<9000) {
+          await wait(400)
+          if (!active()) break
+          if (await reachable()) { ready = true; break }
+          if (Date.now()-started>=1600) help.hidden = false
+        }
+        if (!active() || !ready) {
+          close()
+          if (!active()) return false
+          help.hidden = false
+          throw Error('暂未连接到录制服务。首次使用请安装运行环境，已安装请检查启动和网络权限。')
+        }
+      } finally { dialog.removeEventListener('close',close) }
+      if (same) close()
+    }
+    if (!active()) return false
+    if (!same && !pairing) {
+      help.hidden = true
+      feedback.textContent = '请核对本机授权窗口中的网站来源，点击「允许连接」。'
+      try { await connect(popup) }
+      catch (error) {
+        if (!error.message.includes('取消')) help.hidden = false
+        throw error
+      }
+    }
+    return active()
+  }
+
+  function connect(popup) {
+    if (!popup || popup.closed) popup = window.open('about:blank','_blank',popupOptions)
     if (!popup) throw Error('请允许弹出授权窗口，或直接使用启动脚本打开的本机页面。')
     return new Promise((resolve,reject)=>{
       const {port1,port2} = new MessageChannel()
-      let ready = false
+      let ready = false, completed = false
       function finish(error) {
+        if (completed) return
+        completed = true
         clearInterval(pollWindow)
         clearTimeout(timer)
         window.removeEventListener('message',onReady)
         dialog.removeEventListener('close',cancel)
         port1.close()
-        popup.close()
+        if (!popup.closed) popup.close()
         if (error) reject(Error(error))
         else resolve()
       }
@@ -44,6 +135,8 @@ const liveCapture = (() => {
         pairing = event.data
         finish()
       }
+      try { popup.location.href = base+'/pair.html' }
+      catch { finish('请允许本机授权窗口后重新点击「开始录制」。') }
     })
   }
 
@@ -71,7 +164,7 @@ const liveCapture = (() => {
       return await response.json()
     } catch (e) {
       if (e.name === 'AbortError' || e instanceof TypeError)
-        throw Error('连接本机服务失败。请先启动本机录制服务，并允许浏览器访问本机网络。')
+        throw Object.assign(Error('连接本机服务失败，请允许浏览器访问本机网络。'),{offline:true})
       throw e
     } finally {
       clearTimeout(timer)
@@ -120,13 +213,17 @@ const liveCapture = (() => {
       <label class="wide">录制方式<select id="liveMode"><option value="copy">原码录制 · 按关键帧分段</option>
         <option value="transcode">兼容转码 · H.264 + AAC</option></select></label>
       <div id="liveFeedback" class="formatNote" aria-live="polite"></div>
-      </div><p class="hint">支持 RTMP / RTMPS。原码模式推荐 H.264 + AAC。每段完成后才会导入，录制会持续到手动停止或断流。提前停止会保留尾段。分段原件保留在本机，浏览器也会缓存一份。</p>
+      </div>
+      ${helpPanel()}
+      <p class="hint">支持 RTMP / RTMPS。原码模式推荐 H.264 + AAC。每段完成后才会导入，录制会持续到手动停止或断流。提前停止会保留尾段。分段原件保留在本机，浏览器也会缓存一份。</p>
       <p class="hint">${disk?.folder ? '自动保存到 '+esc(disk.folder.name)+' / '+recordingSubdir+'，录制服务另保留原件。' : '当前工程未关联文件夹，分段保存在本机录制服务目录。'}</p>
       ${lastFolder ? '<p class="hint">上次录制目录<br>'+esc(lastFolder)+'</p>' : ''}`,
       '开始录制', () => { start(); return false })
     const feedback = $('#liveFeedback')
     feedback.textContent = lastNotice || (same || pairing ? '录制和剪辑均在本机完成。' :
-      '请先运行解压目录中的 Start-QCut 启动脚本。首次开始录制时，在本机弹窗点击「允许连接」。')
+      !desktop ? '手机端暂不支持本机拉流录制，请使用电脑。' :
+      '点击「开始录制」将检查并尝试唤起本机服务。首次使用需安装录制环境。')
+    if (!desktop && !same) $('#runtimeHelp').hidden = false
     const picker = $('#segmentSeconds'), custom = $('#customSeconds')
     const previous = validSegmentSeconds(project.segmentSeconds) ? project.segmentSeconds : 10
     picker.value = presets.some(([v])=>v===previous) ? String(previous) : 'custom'
@@ -161,23 +258,41 @@ const liveCapture = (() => {
     }
     const transcode = $('#liveMode').value === 'transcode'
     const submit = $('dialog .primary')
+    const help = $('#runtimeHelp')
+    help.hidden = true
     submit.disabled = true
     feedback.textContent = '正在连接本机录制服务…'
     feedback.classList.remove('invalid')
     let issued = false
     try {
-      if (!same && !pairing) {
-        feedback.textContent = '请在本机授权窗口点击「允许连接」。'
-        await connect()
-        if (!form.isConnected || !dialog.open || project !== app) return
-        feedback.textContent = '正在连接本机录制服务…'
+      if (!await prepare(form,feedback,help) || project!==app) return
+      feedback.textContent = '正在检查本机录制环境…'
+      let check
+      try { check = await call('check') }
+      catch (error) {
+        if (!form.isConnected || !dialog.open || project!==app) return
+        if (same && error.offline) {
+          if (!await prepare(form,feedback,help,true) || project!==app) return
+          check = await call('check')
+        } else if (!same && !pairing) {
+          await connect()
+          check = await call('check')
+        } else {
+          help.hidden = false
+          throw error
+        }
       }
-      const directory = await recordingDirectory(disk?.folder)
-      const check = await call('check')
-      if (!check.available) throw Error('未找到 FFmpeg。请安装 FFmpeg 后重试。')
+      if (!check.available) {
+        help.hidden = false
+        throw Error('FFmpeg 缺失或无法运行，请安装或更新录制环境后重试。')
+      }
       // Earlier services only accepted 2, 4 or 10 seconds.
-      if (check.maxSegmentSeconds==null ? ![2,4,10].includes(seconds) : seconds>check.maxSegmentSeconds)
+      if (check.maxSegmentSeconds==null ? ![2,4,10].includes(seconds) : seconds>check.maxSegmentSeconds) {
+        help.hidden = false
         throw Error('当前本机录制服务不支持该时长。请关闭旧服务，从启动页重新下载并启动新版录制环境。')
+      }
+      if (!form.isConnected || !dialog.open || project !== app) return
+      const directory = await recordingDirectory(disk?.folder)
       if (!form.isConnected || !dialog.open || project !== app) return
       issued = true
       const info = await call('start',{session,url,seconds,transcode})
@@ -198,6 +313,7 @@ const liveCapture = (() => {
       poll(s)
     } catch (e) {
       if (issued) call('stop',{session}).catch(()=>{})
+      if (!help.hidden) submit.textContent = '重试连接'
       fail(e.message)
     } finally {
       submit.disabled = false

@@ -70,8 +70,15 @@ def build(windows):
             info.create_system = 3
             info.external_attr = (0o100755 if execute else 0o100644)<<16
             out.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=5)
-        for name in ('server.py','recorder.py','pair.html'):
+        for name in ('server.py','recorder.py','pair.html','runtime_setup.py'):
             add('service/'+name,(ROOT/name).read_bytes())
+        for label,action in [('Install','install'),('Uninstall','remove')]:
+            if windows:
+                script = WIN_START.replace('service\\server.py" --runtime','service\\runtime_setup.py" '+action)
+                add(label+'-QCut.cmd',script.replace('\n','\r\n'))
+            else:
+                script = MAC_START.replace('service/server.py --runtime','service/runtime_setup.py '+action)
+                add(label+'-QCut.command',script,True)
         for name in ['GPL-2.0.txt','GPL-3.0.txt']:
             add('licenses/'+name,(ROOT/'runtime-licenses'/name).read_bytes())
         if windows:
@@ -112,13 +119,15 @@ def build(windows):
                     add('licenses/imageio-ffmpeg-LICENSE',z.read('imageio_ffmpeg-0.8.2.dist-info/licenses/LICENSE'))
         add('使用说明.txt',f'''央视频轻剪 · 本机拉流录制环境
 
-1. 将整个文件夹解压到本机固定位置，保留所有子目录。
-2. 每次开始拉流前双击 {start}，保持运行窗口开启。
-3. 返回央视频轻剪网页，点击「拉流录制」，核对来源并允许连接。
-4. 停止录制并等末段导入后，在服务窗口按 Ctrl+C 退出。
+1. 将整个文件夹解压到本机固定位置，保留所有子目录。Mac 建议放在用户的「应用程序」目录。
+2. 首次双击 {start.replace('Start','Install')}，为当前用户注册 qcut-recorder 协议并启动服务。
+3. 返回网页，点击「开始录制」，按提示打开录制服务，核对网站来源后允许连接。
+4. 服务窗口请保持开启。停止录制并等末段导入后，可在服务窗口按 Ctrl+C 退出。
+5. 浏览器未能唤起时，双击 {start} 手动启动。移动目录后需再次运行安装脚本。
 
-录制文件默认保存在用户主目录下的 Movies/轻剪录制。删除本程序文件夹即可卸载。
-本机服务仅监听 127.0.0.1:19372。程序未做应用签名，请确认下载来源后再运行。
+本机服务仅监听 127.0.0.1:19372。程序没有开发者签名，请确认下载来源后再运行。
+双击 {start.replace('Start','Uninstall')} 移除自动唤起，再删除解压文件夹即可卸载。
+工程和用户目录 Movies/轻剪录制 中的录制原件将保留。
 ''')
         add('licenses/SOURCES.txt','''QCut portable recorder
 Python 3.14.11: https://www.python.org/downloads/release/python-31411/

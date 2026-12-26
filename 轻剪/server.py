@@ -105,7 +105,7 @@ class Handler(SimpleHTTPRequestHandler):
             super().log_message(fmt,*args)
 
     def do_HEAD(self):
-        if runtime_only or not self.allowed_host():
+        if not self.allowed_host() or (runtime_only and self.path != '/pair.html'):
             return self.send_error(404)
         super().do_HEAD()
 

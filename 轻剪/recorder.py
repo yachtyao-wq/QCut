@@ -157,11 +157,22 @@ class Recording:
                         self.stop('录制目录不可用，已停止录制。')
 
 
+def ffmpeg_ready():
+    exe = ffmpeg_path()
+    if not exe:
+        return False
+    try:
+        return subprocess.run([exe, '-version'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=4).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def dispatch(data):
     global current
     action = data.get('action')
     if action == 'check':
-        return {'available': bool(ffmpeg_path()), 'folder': str(ROOT),
+        return {'available': ffmpeg_ready(), 'folder': str(ROOT),
                 'maxSegmentSeconds': MAX_SEGMENT_SECONDS}
     session = data.get('session')
     if not isinstance(session, str) or not re.fullmatch('[a-f0-9]{32}', session):

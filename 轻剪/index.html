@@ -24,7 +24,7 @@
     <section class="runtimeBox" aria-labelledby="runtimeTitle">
       <div class="runtimeInfo">
         <h2 id="runtimeTitle">本机录制环境</h2>
-        <p>首次使用拉流录制，请下载并安装对应版本。普通剪辑和导出可直接使用。</p>
+        <p>首次拉流前安装一次，之后点「开始录制」即可唤起服务。普通剪辑和导出可直接使用。</p>
       </div>
       <div class="runtimeLinks">
         <a href="downloads/qcut-windows-x64.zip" download><i data-icon="download"></i><span>Windows<small>64 位 · 49 MB</small></span></a>
@@ -33,9 +33,10 @@
       <details>
         <summary>安装与启动说明</summary>
         <ol>
-          <li>将 ZIP 完整解压到固定目录，保留子文件夹。包内已包含 Python 和 FFmpeg，解压即完成安装。</li>
-          <li>每次录制前，Windows 双击 <b>Start-QCut.cmd</b>，Mac 双击 <b>Start-QCut.command</b>，保持窗口打开。</li>
-          <li>回到网页打开工程，点击「拉流录制」。核对来源后允许连接。停止录制并等尾段导入后，可在服务窗口按 Ctrl + C 退出。</li>
+          <li>将 ZIP 完整解压到固定目录，保留子文件夹。内含 Python 和 FFmpeg。</li>
+          <li>首次安装或移动目录后，Windows 双击 <b>Install-QCut.cmd</b>，Mac 建议放到用户的「应用程序」目录，双击 <b>Install-QCut.command</b>，注册本机启动方式。</li>
+          <li>点击「开始录制」，按提示打开应用，核对来源后允许连接。如未启动，请双击 Start-QCut 手动启动。请保持服务窗口开启。</li>
+          <li>停止录制并等尾段导入后，可在服务窗口按 Ctrl + C 退出。双击 Uninstall-QCut 可以移除自动唤起功能。</li>
         </ol>
         <p>仅运行来自可信来源的安装包。<a href="downloads/SHA256SUMS.txt" download>下载 SHA-256 校验值</a></p>
       </details>

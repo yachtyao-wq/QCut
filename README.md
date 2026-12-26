@@ -127,6 +127,9 @@ curl -sS -D - -o /dev/null -r 0-15 http://127.0.0.1:19372/assets/waves.mp4
 
 ### 拉流录制和本机服务
 
+- 安装一次后，网页可请求系统打开固定链接 `qcut-recorder://start`。Windows 通过当前用户的 `Software\Classes` 注册固定的 Python 启动命令。macOS 在解压目录内生成仅处理启动请求的 QCut Recorder.app，使用 [CFBundleURLTypes](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleurltypes) 声明协议。安装脚本启动服务，卸载脚本只移除对应的启动方式。移动目录后需要重新安装。没有开机自启动项。
+- 点击「开始录制」时，网站和单文件版先用 HEAD 请求探测本机授权页。可达仅代表有服务响应，仍须完成来源授权。连接失败时请求系统打开应用，最多等待约 9 秒。浏览器无法可靠区分未安装、拒绝打开应用或网络访问受限，所以提示同时提供下载与手动排查方法。Chrome 可能要求允许[本机网络访问](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access)。授权后 `check` 会试运行 `ffmpeg -version`，失败时显示安装入口。直播地址、连接令牌和工程路径都不会拼接到唤起链接。
+
 - Mac 双击 `启动央视频轻剪直播.command`，或执行 `python3 -B server.py --open`。剪辑和静态部署仍可独立使用。拉流另需 FFmpeg，优先指定 `QJ_FFMPEG`，也可使用 PATH 中的版本。兼容转码使用 libx264 和 AAC。
 - `server.py` 只监听 127.0.0.1:19372。页面发起录制后，`live.js` 通过 POST `/api/live` 请求检查、开始、查询、取段和停止。本机同源入口直接连接。单文件版或 HTTPS 网站首次录制时打开本机 `pair.html`。浏览器可能要求允许弹窗和本机网络访问。
 - 本机授权页通过 [postMessage](https://developer.mozilla.org/en-US/docs/Web/API/Window/postMessage) 验证请求窗口、显示来源，用户点击「允许连接」后通过同源 POST `/api/pair` 申请随机令牌，再由 MessageChannel 返回给请求页面。对来源为 null 的请求明确提示来源无法验证。跨源调用 `/api/live` 需要令牌和对应的 Origin。服务端最多保留 32 个授权，闲置 12 小时失效，重启服务清空。页面只在内存中保存令牌，刷新后重新授权。升级时同步更新前端与本机服务并重启。令牌和直播地址不写入工程。FFmpeg 的命令行参数包含地址，请勿分享带鉴权参数的进程信息。
@@ -211,9 +214,9 @@ python3 build.py
 
 ### 打包本机拉流环境
 
-在 `轻剪/` 下运行 `python3 package_runtime.py`，需安装 curl 并能访问 Python.org、GitHub 和 PyPI。首次运行会下载并校验指定版本的 Python 和 FFmpeg，缓存放在 `.runtime-cache/`。可用第一个命令行参数指定其他缓存目录。更新 `server.py`、`recorder.py` 或 `pair.html` 后需重打包。
+在 `轻剪/` 下运行 `python3 package_runtime.py`，需安装 curl 并能访问 Python.org、GitHub 和 PyPI。首次运行会下载并校验指定版本的 Python 和 FFmpeg，缓存放在 `.runtime-cache/`。可用第一个命令行参数指定其他缓存目录。更新 `runtime_setup.py`、`server.py`、`recorder.py` 或 `pair.html` 后需重打包。
 
-发布时将 `downloads/` 内的 `qcut-windows-x64.zip`、`qcut-macos.zip` 和 `SHA256SUMS.txt` 与网页按原目录结构一并提供。Git 仅跟踪构建脚本和许可文件。离线 HTML 也从同级 `downloads/` 查找下载包。用户完整解压后运行启动脚本，服务以 `--runtime` 模式监听本机回环地址，只提供录制、授权与状态接口。普通剪辑和导出无需运行该服务。
+发布时将 `downloads/` 内的 `qcut-windows-x64.zip`、`qcut-macos.zip` 和 `SHA256SUMS.txt` 与网页按原目录结构一并提供。Git 仅跟踪构建脚本和许可文件。离线 HTML 也从同级 `downloads/` 查找下载包。用户完整解压后运行一次 Install-QCut 脚本，也可运行 Start-QCut 手动启动，服务以 `--runtime` 模式监听本机回环地址，只提供录制、授权与状态接口。普通剪辑和导出无需运行该服务。
 
 ### 发布检查
 
@@ -222,6 +225,8 @@ python3 build.py
 - **更新依赖**时，查看 `CREDITS.md` 和 `vendor/*-LICENSE`。当前内置 Mediabunny 1.66.8 和本地修改的 mp4-muxer 5.2.2。仅重打包 `clip-reader.js` 时需要 Node.js、npm 和 esbuild，完整命令见 `USER_GUIDE.md` 末尾。
 
 ## 7. 回归测试与故障定位
+
+运行 `node tests/launcher.cjs` 验证唤起链接、关闭取消、安装提示、授权、缺失 FFmpeg 和连接重试。使用模拟系统协议和本机响应，真实安装包仍需在目标系统上测试。
 
 运行 `node tests/mobile.cjs` 可测试手机触控新建、键盘确认、禁用本机存储、导入图片、刷新后恢复草稿和主动下载备份。还会检查 9:16 画幅在手机横竖屏下是否完整，覆盖面板切换、轨道菜单、字幕输入、缩放和全屏。Chrome 下另用触控事件检查拖动分隔条和滚动轨道。默认使用 Chrome。安装 Playwright WebKit 后可设置 `QJ_WEBKIT=1` 复测，测试会使用独立临时浏览器配置。
 

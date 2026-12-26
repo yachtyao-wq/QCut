@@ -1827,3 +1827,11 @@ body.phoneEditor:not(.atHome) {
   .phoneEditor .transport { padding:0 5px }
   .phoneEditor .time { font-size:10px }
 }
+
+.runtimeHelp { margin-top:12px; padding:14px; border-radius:9px; background:#1a2125; border:1px solid #395153 }
+.runtimeHelp div { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px }
+.runtimeHelp a { font-size:13px; display:block; border-radius:6px; padding:9px 12px; text-decoration:none; color:var(--mint); background:#293b3d }
+.runtimeHelp a:first-child { background:var(--mint); color:#10201e; font-weight:600 }
+.runtimeHelp p { margin:9px 0 0; font-size:12px; color:#bcc7d1; line-height:1.65 }
+dialog:has(#liveForm) .actions { position:sticky; bottom:0; padding:8px 0; background:#26272d }
+#runtimeHelp:not([hidden]) ~ .hint { display:none }
