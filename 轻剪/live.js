@@ -1,6 +1,10 @@
 'use strict'
 // Capture runs on the user's loopback service. Never put source URLs or the pairing key in projects.
+const maxSegmentSeconds = 3600
+const validSegmentSeconds = value=>Number.isInteger(value) && value>=1 && value<=maxSegmentSeconds
 const liveCapture = (() => {
+  const presets = [[10,'10 秒'],[30,'30 秒'],[60,'1 分钟'],[300,'5 分钟']]
+  const segmentLabel = seconds=>presets.find(([v])=>v===seconds)?.[1] || seconds+' 秒'
   const base = 'http://127.0.0.1:19372'
   const same = location.origin === base || location.origin === 'http://localhost:19372'
   const endpoint = (same ? '' : base) + '/api/live'
@@ -47,7 +51,7 @@ const liveCapture = (() => {
     const headers = {'Content-Type':'application/json'}
     if (!same) headers['X-QJ-Key'] = pairing
     const controller = new AbortController()
-    const timer = setTimeout(()=>controller.abort(), action === 'segment' ? 45000 : 8000)
+    const timer = setTimeout(()=>controller.abort(), action === 'segment' ? 300000 : 8000)
     try {
       const response = await fetch(endpoint, {
         method:'POST', credentials:'omit', cache:'no-store', redirect:'error', headers, keepalive,
@@ -76,14 +80,14 @@ const liveCapture = (() => {
   function refresh() {
     const s = state
     const status = !s ? '拉流录制' : s.stopping ? '正在收尾' :
-      !s.count ? '正在拉流' : '录制中'
+      !s.count && s.elapsed===0 ? '正在拉流' : '录制中'
     button.classList.toggle('recording',!!s)
     button.querySelector('span').textContent = s ? status + ' ' + timecode(s.elapsed) + ' · ' + s.next + ' 段' : status
     button.title = s ? '查看录制状态与本机目录' : '从 RTMP / RTMPS 直播源录制'
     stopButton.hidden = !s
     stopButton.disabled = !!s?.stopping
     const summary = $('#liveSummary')
-    if (s && summary) summary.textContent = status + ' · ' + timecode(s.elapsed) + ' · 已导入 ' + s.next +
+    if (s && summary) summary.textContent = status + ' · ' + timecode(s.elapsed) + ' · 每段约 ' + segmentLabel(s.seconds) + ' · 已导入 ' + s.next +
       ' 段 / 已录好 ' + s.count + ' 段' +
       (s.directory ? ' · 工程已存 '+s.archived+' 段' : '') +
       (s.archiveError ? '\n'+s.archiveError : '') + (s.notice ? '\n' + s.notice : '')
@@ -108,18 +112,33 @@ const liveCapture = (() => {
       <label class="wide">直播地址<input type="text" id="streamURL" autocomplete="off" spellcheck="false"
         placeholder="rtmp://服务器/应用/直播流" maxlength="4096"></label>
       <label>目标分段时长<select id="segmentSeconds">
-        <option value="2">2 秒</option><option value="4" selected>4 秒</option><option value="10">10 秒</option></select></label>
+        ${choices([...presets,['custom','自定义']],10)}</select></label>
       <label>分段去向<select id="liveTarget"><option value="v1">素材库 + V1 末尾</option><option value="bin">仅加入素材库</option></select></label>
+      <label class="wide" id="customSegment" hidden>自定义分段时长（秒）
+        <input id="customSeconds" type="number" min="1" max="${maxSegmentSeconds}" step="1" required
+          inputmode="numeric" placeholder="输入 1 至 ${maxSegmentSeconds} 的整数，例如 90"></label>
       <label class="wide">录制方式<select id="liveMode"><option value="copy">原码录制 · 按关键帧分段</option>
         <option value="transcode">兼容转码 · H.264 + AAC</option></select></label>
       <div id="liveFeedback" class="formatNote" aria-live="polite"></div>
-      </div><p class="hint">支持 RTMP / RTMPS。原码模式推荐 H.264 + AAC。每段完成后即可剪辑，停止时会保存尾段。分段原件保留在本机，浏览器也会缓存一份。</p>
+      </div><p class="hint">支持 RTMP / RTMPS。原码模式推荐 H.264 + AAC。每段完成后才会导入，录制会持续到手动停止或断流。提前停止会保留尾段。分段原件保留在本机，浏览器也会缓存一份。</p>
       <p class="hint">${disk?.folder ? '自动保存到 '+esc(disk.folder.name)+' / '+recordingSubdir+'，录制服务另保留原件。' : '当前工程未关联文件夹，分段保存在本机录制服务目录。'}</p>
       ${lastFolder ? '<p class="hint">上次录制目录<br>'+esc(lastFolder)+'</p>' : ''}`,
       '开始录制', () => { start(); return false })
     const feedback = $('#liveFeedback')
     feedback.textContent = lastNotice || (same || pairing ? '录制和剪辑均在本机完成。' :
       '请先运行解压目录中的 Start-QCut 启动脚本。首次开始录制时，在本机弹窗点击「允许连接」。')
+    const picker = $('#segmentSeconds'), custom = $('#customSeconds')
+    const previous = validSegmentSeconds(project.segmentSeconds) ? project.segmentSeconds : 10
+    picker.value = presets.some(([v])=>v===previous) ? String(previous) : 'custom'
+    if (picker.value==='custom') custom.value = previous
+    function showCustom() {
+      $('#customSegment').hidden = custom.disabled = picker.value!=='custom'
+    }
+    showCustom()
+    picker.onchange = ()=>{
+      showCustom()
+      if (!custom.disabled) custom.focus()
+    }
     $('#streamURL').focus()
   }
   async function start() {
@@ -133,7 +152,13 @@ const liveCapture = (() => {
     if (!/^rtmps?:\/\/[^/\s]+\/\S+$/i.test(url)) return fail('请填写完整的 RTMP 或 RTMPS 地址。')
     const app = project
     const session = Array.from(crypto.getRandomValues(new Uint8Array(16)), n=>n.toString(16).padStart(2,'0')).join('')
-    const append = $('#liveTarget').value === 'v1', seconds = +$('#segmentSeconds').value
+    const append = $('#liveTarget').value === 'v1'
+    const choice = $('#segmentSeconds').value
+    const seconds = choice==='custom' ? $('#customSeconds').valueAsNumber : Number(choice)
+    if (!validSegmentSeconds(seconds)) {
+      $('#customSeconds').focus()
+      return fail('分段时长请输入 1 至 '+maxSegmentSeconds+' 之间的整数秒。')
+    }
     const transcode = $('#liveMode').value === 'transcode'
     const submit = $('dialog .primary')
     submit.disabled = true
@@ -150,6 +175,9 @@ const liveCapture = (() => {
       const directory = await recordingDirectory(disk?.folder)
       const check = await call('check')
       if (!check.available) throw Error('未找到 FFmpeg。请安装 FFmpeg 后重试。')
+      // Earlier services only accepted 2, 4 or 10 seconds.
+      if (check.maxSegmentSeconds==null ? ![2,4,10].includes(seconds) : seconds>check.maxSegmentSeconds)
+        throw Error('当前本机录制服务不支持该时长。请关闭旧服务，从启动页重新下载并启动新版录制环境。')
       if (!form.isConnected || !dialog.open || project !== app) return
       issued = true
       const info = await call('start',{session,url,seconds,transcode})
@@ -159,7 +187,11 @@ const liveCapture = (() => {
       }
       lastFolder = (directory ? disk.folder.name+'/'+recordingSubdir+' · 录制服务原件 ' : '')+info.folder
       lastNotice = ''
-      const s = state = {session,append,elapsed:0,next:0,count:0,stopping:false,notice:'',app,
+      if (project.segmentSeconds!==seconds) {
+        project.segmentSeconds = seconds
+        save()
+      }
+      const s = state = {session,append,seconds,elapsed:0,next:0,count:0,stopping:false,notice:'',app,
         directory,archived:0,files:new Map(),archiveError:''}
       dialog.close()
       refresh()
@@ -279,7 +311,12 @@ const liveCapture = (() => {
         s.notice = result.error || ''
         refresh()
         try {
-          await drain(s)
+          // Long segments can take longer than the recorder's heartbeat window
+          // to transfer, archive and decode on slower disks.
+          const heartbeat = setInterval(()=>{
+            if (state===s && !s.stopping) call('status',{session:s.session}).catch(()=>{})
+          },30000)
+          try { await drain(s) } finally { clearInterval(heartbeat) }
         } catch (e) {
           await call('stop',{session:s.session}).catch(()=>{})
           finish(s,'导入分段失败。' + e.message + ' 请从本机录制目录取回原件。')

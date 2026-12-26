@@ -526,6 +526,7 @@ function decodeProject(data) {
   const draft = blank(p.name.slice(0,50), !!p.demo)
   draft.pos = p.pos
   draft.rippleDelete = p.rippleDelete === true
+  if (validSegmentSeconds(p.segmentSeconds)) draft.segmentSeconds = p.segmentSeconds
   draft.snapping = p.snapping!==false
   draft.zoom = Number.isFinite(p.zoom) ? clamp(p.zoom,-30,300) : 0
   if (p.output && typeof p.output==='object') {

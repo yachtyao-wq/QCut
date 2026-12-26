@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 PORT = 19372
 HOST = '127.0.0.1'
+MAX_SEGMENT_SECONDS = 3600
 ROOT = Path(os.environ.get('QJ_RECORD_DIR') or Path.home() / 'Movies' / '轻剪录制').expanduser().resolve()
 LOCK = threading.Lock()
 current = None
@@ -50,8 +51,10 @@ def arguments(exe, url, seconds, transcode, prefix):
                  u.username is None and u.password is None and not u.fragment and u.port != 0)
     except ValueError:
         valid = False
-    if not valid or type(seconds) is not int or seconds not in (2, 4, 10):
-        raise ValueError('请检查拉流地址和分段时长')
+    if not valid:
+        raise ValueError('请输入有效的 RTMP 或 RTMPS 地址')
+    if type(seconds) is not int or not 1 <= seconds <= MAX_SEGMENT_SECONDS:
+        raise ValueError(f'分段时长须为 1 至 {MAX_SEGMENT_SECONDS} 之间的整数秒')
     args = [exe, '-hide_banner', '-loglevel', 'error', '-stdin' if os.name == 'nt' else '-nostdin', '-rw_timeout', '12000000',
             '-protocol_whitelist', 'rtmp,rtmps,tcp,tls', '-rtmp_live', 'live', '-f', 'flv',
             '-i', url, '-map', '0:v:0', '-map', '0:a:0?', '-map_metadata', '-1']
@@ -75,6 +78,8 @@ class Recording:
         prefix = datetime.now().strftime('%Y%m%d-%H%M%S') + '-' + secrets.token_hex(3)
         self.folder = ROOT / prefix
         command = arguments(exe, data.get('url'), data.get('seconds'), data.get('transcode') is True, prefix)
+        # FFmpeg only reports a segment after the next keyframe and MP4 close.
+        self.first_segment_timeout = data['seconds'] + 45
         self.folder.mkdir(mode=0o700, parents=True, exist_ok=False)
         if shutil.disk_usage(self.folder).free < 512 * 1024**2:
             raise ValueError('可用磁盘空间低于 512 MB，请清理后再录制')
@@ -142,7 +147,7 @@ class Recording:
                         self.proc.kill()
                 elif now - self.heartbeat > 120:
                     self.stop('编辑器连接超时，已停止录制。')
-                elif not self.files and now - self.start > 45:
+                elif not self.files and now - self.start > self.first_segment_timeout:
                     self.stop('等待首段超时，请检查直播源或使用兼容转码。')
                 else:
                     try:
@@ -156,7 +161,8 @@ def dispatch(data):
     global current
     action = data.get('action')
     if action == 'check':
-        return {'available': bool(ffmpeg_path()), 'folder': str(ROOT)}
+        return {'available': bool(ffmpeg_path()), 'folder': str(ROOT),
+                'maxSegmentSeconds': MAX_SEGMENT_SECONDS}
     session = data.get('session')
     if not isinstance(session, str) or not re.fullmatch('[a-f0-9]{32}', session):
         raise ValueError('无效的录制会话')
