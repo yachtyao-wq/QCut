@@ -920,6 +920,8 @@ input[type='range']::-moz-range-thumb {
 }
 #head {
   position: absolute;
+  left: 0;
+  will-change: transform;
   width: 2px;
   top: 7px;
   bottom: 4px;

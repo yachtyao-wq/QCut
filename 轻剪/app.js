@@ -464,6 +464,74 @@ function mediaElement(m) {
   return el
 }
 const playerKey = c => c.mid + '-' + c.track + (c.audioOnly ? '-audio' : '')
+// Compile the playback order once per edit, not once per animation frame.
+// Each cut into a different part of the same file can warm a second decoder.
+// A straight split keeps its decoder, even when gain or effects change.
+let previewPlan = null
+function continuousCut(prev,c) {
+  return prev.mid===c.mid && Math.abs(end(prev)-c.start)<1e-6 &&
+    Math.abs(prev.offset+prev.len*prev.speed-c.offset)<1e-5
+}
+function preparePreview() {
+  const slots = new Map(), latest = new Map()
+  const list = project.clips.filter(c=>!project.tracks[c.track].hidden && end(c)>now)
+    .sort((a,b)=>a.start-b.start)
+  for (const c of list) {
+    if (!c.mid || media.get(c.mid)?.kind==='image') continue
+    const key = playerKey(c), prev = latest.get(key)
+    // Appending a live segment must not swap the decoder currently on screen.
+    let alternate = previewPlan?.slots.has(c)
+    if (prev) alternate = continuousCut(prev,c) ? slots.has(prev) : !slots.has(prev)
+    if (alternate) slots.set(c,key+'-alternate')
+    latest.set(key,c)
+  }
+  previewPlan = {list,slots,window:[],next:0,count:project.clips.length,span:duration(),at:-1}
+}
+function previewKey(c) {
+  return recordings.run(c)?.key || previewPlan?.slots.get(c) || playerKey(c)
+}
+function previewDuration() {
+  return previewPlan?.count===project.clips.length ? previewPlan.span : duration()
+}
+function playbackWindow() {
+  if (!previewPlan || previewPlan.count!==project.clips.length || now<previewPlan.at) preparePreview()
+  const plan = previewPlan
+  plan.at = now
+  const at = Math.min(now, Math.max(0,plan.span-.0001))+1e-8
+  while (plan.next<plan.list.length && plan.list[plan.next].start<=now+1.5)
+    plan.window.push(plan.list[plan.next++])
+  plan.window = plan.window.filter(c=>end(c)>at)
+  return plan.window.filter(c=>c.start<=at).sort((a,b)=>a.track-b.track)
+}
+// A shared audio output keeps the audio device running when switching
+// decoders. If the context is unavailable, keep native media playback.
+let previewAudio
+function startPreviewAudio() {
+  if (!window.AudioContext) return
+  try {
+    previewAudio ||= new AudioContext({latencyHint:'interactive'})
+    previewAudio.resume().catch(()=>{})
+  } catch { /* The browser may limit the number of open audio contexts. */ }
+}
+function audioOutput(el,state) {
+  if (!playing || previewAudio?.state!=='running' || state.input || state.native) return
+  try {
+    const gain = previewAudio.createGain()
+    gain.gain.value = 0
+    state.input = previewAudio.createMediaElementSource(el)
+    state.input.connect(gain).connect(previewAudio.destination)
+    state.gain = gain
+    el.muted = false
+    el.volume = 1
+  } catch {
+    state.native = true
+  }
+}
+function disconnectPreview(el) {
+  const state = previewState.get(el)
+  state?.input?.disconnect()
+  state?.gain?.disconnect()
+}
 const previewState = new WeakMap()
 let raf, clock, lastTick, paintedFrame = -1, paintedLayers = ''
 function paint(clips = active(now)) {
@@ -472,18 +540,18 @@ function paint(clips = active(now)) {
   for (const c of clips) {
     const kind = source(c)?.kind
     if (kind !== 'video' && kind !== 'image') continue
-    const el = players.get(recordings.key(c))
+    const el = players.get(previewKey(c))
     if (!el || (!el.error && (el.seeking || el.readyState < 2 || el.complete === false))) return
   }
   const frame = frameIndex(now)
   const layers = clips.map(c => c.id).join('/')
   if (playing && frame === paintedFrame && layers === paintedLayers) return
-  compose(canvas, clips, c => players.get(recordings.key(c)))
+  compose(canvas, clips, c => players.get(previewKey(c)))
   paintedFrame = frame
   paintedLayers = layers
 }
 function ensurePlayer(c, m) {
-  const k = recordings.key(c)
+  const k = previewKey(c)
   let el = players.get(k)
   if (!el) {
     const run = recordings.run(c)
@@ -505,8 +573,8 @@ function ensurePlayer(c, m) {
   return el
 }
 function sync() {
-  const clips = active(now)
-  const keys = new Set(clips.map(recordings.key))
+  const clips = playing ? playbackWindow() : active(now)
+  const keys = new Set(clips.map(previewKey))
   // When a detached sound still lines up, use the video's native audio clock
   // with the audio clip's controls. Independent offsets still get a decoder.
   const paired = new Map()
@@ -516,7 +584,18 @@ function sync() {
       v.speed === audio.speed && Math.abs(v.offset - audio.offset + (audio.start - v.start) * v.speed) < 0.002)
     if (video) {
       paired.set(video, audio)
-      keys.delete(recordings.key(audio))
+      keys.delete(previewKey(audio))
+    }
+  }
+  const upcoming = new Map()
+  if (playing) {
+    const queuedTracks = new Set()
+    for (const c of previewPlan.window) {
+      if (c.track===2 || c.start<=now+1e-8 || queuedTracks.has(c.track)) continue
+      const k = previewKey(c)
+      if (keys.has(k)) continue
+      queuedTracks.add(c.track)
+      upcoming.set(k,c)
     }
   }
   const stamp = performance.now()
@@ -528,8 +607,9 @@ function sync() {
     state.clip = null
     state.pending = false
     // Keep only a small set of idle decoders as new live segments arrive.
-    if (players.size > 12 && !project.clips.some(c=>c.start > now && c.start <= now+1 && recordings.key(c) === k)) {
+    if (players.size > 12 && !upcoming.has(k)) {
       players.delete(k)
+      disconnectPreview(el)
       el.onloadedmetadata = el.onloadeddata = el.onseeked = el.onload = el.onerror = null
       el.removeAttribute('src')
       el.load?.()
@@ -537,21 +617,30 @@ function sync() {
   }
   for (const c of clips) {
     const m = source(c)
-    if (!m || !keys.has(recordings.key(c))) continue
+    if (!m || !keys.has(previewKey(c))) continue
     const el = ensurePlayer(c, m)
     if (m.kind === 'image' || el.error) continue
     const state = previewState.get(el)
     const offset = recordings.offset(c)
     const target = clamp((now - c.start) * c.speed + c.offset, 0, m.len - 0.001) + offset - c.offset
     recordings.update(c)
-    const entered = state.clip !== c && (!state.clip || !recordings.run(c))
+    const entered = !state.clip || (state.clip!==c && !recordings.run(c) && !continuousCut(state.clip,c))
     state.clip = c
     if (playing && !clock) clock = { c, el, offset }
     const sound = paired.get(c) || c
     const silent = !!(muted || sound.detached || project.tracks[sound.track].mute)
-    if (el.muted !== silent) el.muted = silent
+    audioOutput(el,state)
     const gain = clipGain(sound, now)
-    if (el.volume !== gain) el.volume = gain
+    if (state.gain) {
+      const level = silent ? 0 : gain
+      if (state.level!==level) {
+        state.gain.gain.value = level
+        state.level = level
+      }
+    } else {
+      if (el.muted !== silent) el.muted = silent
+      if (el.volume !== gain) el.volume = gain
+    }
     if (el.playbackRate !== c.speed) el.playbackRate = c.speed
     if (el.preservesPitch) el.preservesPitch = false
     if (el.readyState < 1 || (recordings.run(c) && !el.buffered.length)) {
@@ -574,7 +663,7 @@ function sync() {
     }
     if (playing && el.paused && !el.ended && !state.pending) {
       el.play().catch(e => {
-        if (e.name !== 'AbortError' && playing && players.get(recordings.key(c)) === el) {
+        if (e.name !== 'AbortError' && playing && players.get(previewKey(c)) === el) {
           if (recordings.run(c)) return recordings.fallback(recordings.run(c))
           pause()
           toast('预览播放失败，请检查素材编码')
@@ -584,18 +673,11 @@ function sync() {
     if (!playing && !el.paused) el.pause()
   }
   if (playing) {
-    // Preload only the nearest upcoming use of each idle decoder.
-    const upcoming = new Map()
-    for (const c of project.clips) {
-      const k = recordings.key(c)
-      if (c.track === 2 || c.start <= now || c.start - now > 1 ||
-          keys.has(k) || project.tracks[c.track].hidden) continue
-      if (!upcoming.has(k) || upcoming.get(k).start > c.start) upcoming.set(k, c)
-    }
     for (const c of upcoming.values()) {
       const m = source(c)
       if (!m) continue
       const el = ensurePlayer(c, m)
+      if (m.kind!=='image') audioOutput(el,previewState.get(el))
       const offset = recordings.offset(c)
       if (!el.seeking && el.readyState >= 1 && Math.abs(el.currentTime - offset) > 0.01)
         el.currentTime = offset
@@ -607,11 +689,13 @@ function sync() {
 function pause() {
   if (!playing) return
   playing = false
+  previewPlan = null
   clock = null
   cancelAnimationFrame(raf)
   recordings.stop()
   framePreviews.schedule()
   for (const el of players.values()) if (!el.paused) el.pause?.()
+  if (previewAudio?.state==='running') previewAudio.suspend().catch(()=>{})
   $('#play').innerHTML = icon('play')
 }
 function toggle() {
@@ -623,6 +707,7 @@ function toggle() {
   }
   if (now >= duration()) seek(0)
   playing = true
+  startPreviewAudio()
   recordings.start()
   paintedFrame = -1
   $('#play').innerHTML = icon('pause')
@@ -638,8 +723,8 @@ function toggle() {
         const t = c.start + (el.currentTime - offset) / c.speed
         now = el.ended ? end(c) : clamp(t, now, end(c))
       }
-    } else now = Math.min(now + delta, duration())
-    if (now >= duration()) pause()
+    } else now = Math.min(now + delta, previewDuration())
+    if (now >= previewDuration()) pause()
     sync()
     follow()
     if (playing) raf = requestAnimationFrame(tick)
@@ -652,9 +737,9 @@ function seek(t) {
   sync()
 }
 $('#play').onclick = canvas.onclick = toggle
-function playheadFrame() {
+function playheadFrame(span = duration()) {
   // The end marker is exclusive, including for sources with a partial last frame.
-  return now >= duration() ? frameCount(duration()) : frameIndex(now)
+  return now >= span ? frameCount(span) : frameIndex(now)
 }
 function stepFrames(count) {
   if (!duration()) return
@@ -1301,8 +1386,10 @@ function tAt(x) {
   return Math.max(0, gridTime((x - strip.getBoundingClientRect().left - origin) / pixels))
 }
 function pointer() {
-  $('#head').style.left = xAt(now) + 'px'
-  const currentTime = timecode(frameTime(playheadFrame()), true), total = timecode(frameTime(frameCount(duration())), true)
+  $('#head').style.transform = 'translateX('+xAt(now)+'px)'
+  const span = previewDuration()
+  const currentTime = timecode(frameTime(playheadFrame(span)),true)
+  const total = timecode(frameTime(frameCount(span)),true)
   if ($('#current').textContent !== currentTime) $('#current').textContent = currentTime
   if ($('#total').textContent !== total) $('#total').textContent = total
 }

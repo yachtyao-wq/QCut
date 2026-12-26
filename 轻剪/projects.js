@@ -110,12 +110,15 @@ function releaseProject() {
   pause()
   $('#toast').hidden = true
   for (const el of players.values()) {
+    disconnectPreview(el)
     el.onloadedmetadata = el.onloadeddata = el.onseeked = el.onload = el.onerror = null
     el.removeAttribute('src')
     el.load?.()
   }
   for (const m of media.values()) if (m.file) URL.revokeObjectURL(m.url)
   players.clear()
+  previewAudio?.close().catch(()=>{})
+  previewAudio = null
   media.clear()
   project = disk = selected = null
   historyBack.length = historyNext.length = 0

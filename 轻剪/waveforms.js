@@ -86,8 +86,8 @@ const waveforms = (() => {
             for await (const part of reader.sink.buffers(Math.max(0, start - 0.12), start + seconds)) {
               if (epoch !== generation) return
               collect(peaks, part.buffer, part.timestamp, start)
-              if (performance.now() - stamp > 9) {
-                await delay(playing ? 15 : 1)
+              if (performance.now() - stamp > (playing ? 3 : 9)) {
+                await delay(playing ? 32 : 1)
                 stamp = performance.now()
               }
             }

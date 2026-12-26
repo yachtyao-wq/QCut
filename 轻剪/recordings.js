@@ -31,6 +31,7 @@ const recordings = (() => {
     const format = new Mp4OutputFormat({fastStart:video ? 'fragmented' : 'in-memory'})
     const output = new Output({target,format})
     let streams, mime, audioEnd
+    let slice = performance.now()
     try {
       for (const {file,offset} of parts) {
         check()
@@ -67,6 +68,11 @@ const recordings = (() => {
               throw Error('不支持连续封装的编码')
             let first = true
             for await (const packet of new EncodedPacketSink(track).packets()) {
+              if (video && performance.now()-slice>5) {
+                // Yield between batches of packets while the previous clip plays.
+                await new Promise(resolve=>setTimeout(resolve,0))
+                slice = performance.now()
+              }
               check()
               let timestamp = packet.timestamp+base, duration = packet.duration
               if (!isVideo && config.codec==='mp4a.40.2') {
@@ -116,9 +122,12 @@ const recordings = (() => {
     } finally { reader?.input?.dispose() }
   }
 
+  // The fragmented preview muxer buffers an entire input file. For long
+  // segments use native range decoding and the same lookahead as normal cuts.
+  const smallSegment = c => (media.get(c.mid)?.file?.size || 0) <= 24*1024*1024
   function register(clips) {
     const first = clips[0]
-    if (!name(first) || first.speed!==1 || (!liveCapture.active && first.mid===clips.at(-1).mid)) return
+    if (!name(first) || !clips.every(smallSegment) || first.speed!==1 || (!liveCapture.active && first.mid===clips.at(-1).mid)) return
     const run = {key:'recording-'+first.id, origin:first.start-first.offset,clips,index:0,until:-Infinity}
     for (const c of clips) byClip.set(c,run)
   }
@@ -133,7 +142,7 @@ const recordings = (() => {
     if (!playing || !window.MediaSource || project.tracks[c.track].hidden || end(c)<=now) return
     const last = laneClips(c.track).at(-2)
     const run = byClip.get(last)
-    if (!run || !follows(last,c) || run.ms?.readyState==='ended') return register([c])
+    if (!run || !smallSegment(c) || !follows(last,c) || run.ms?.readyState==='ended') return register([c])
     run.clips.push(c)
     byClip.set(c,run)
   }
@@ -142,6 +151,7 @@ const recordings = (() => {
     for (const c of run.clips) byClip.delete(c)
     if (!run.el) return
     players.delete(run.key)
+    disconnectPreview(run.el)
     run.el.onloadedmetadata = run.el.onloadeddata = run.el.onseeked = run.el.onerror = null
     run.el.pause()
     run.el.removeAttribute('src')
@@ -218,8 +228,7 @@ const recordings = (() => {
     }
     return false
   }
-  const key = c=>byClip.get(c)?.key || playerKey(c)
   const offset = c=>byClip.has(c) ? c.start-byClip.get(c).origin : c.offset+(media.get(c.mid)?.videoStart || 0)
-  return {groups,audioBuffer,start,stop,appended,attach,update,retire,key,offset,fallback,
+  return {groups,audioBuffer,start,stop,appended,attach,update,retire,offset,fallback,
     run:c=>byClip.get(c),isSegment:file=>fileName.test(file.name)}
 })()
