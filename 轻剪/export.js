@@ -330,7 +330,7 @@ async function renderVideo(options, check, progress) {
     }
     if (m.kind === 'video') {
       const el = elements.get(k),
-        at = (m.videoStart || 0) + clamp(c.offset + (t - c.start) * c.speed, 0, m.len - 0.001)
+        at = mediaTime(el,(m.videoStart || 0) + clamp(c.offset + (t - c.start) * c.speed, 0, m.len - 0.001))
       if (Math.abs(at - el.currentTime) > 0.0001) {
         el.currentTime = at
         await ready(el, 'seeked')

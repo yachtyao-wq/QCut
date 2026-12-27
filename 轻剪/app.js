@@ -486,6 +486,11 @@ function mediaElement(m) {
   el.src = m.url
   return el
 }
+// The MP4 track's first PTS + length can exceed the browser's playable
+// duration. Seeking past the end repeatedly prevents seeked from settling.
+function mediaTime(el,t) {
+  return Number.isFinite(el.duration) ? clamp(t,0,Math.max(0,el.duration-.001)) : Math.max(0,t)
+}
 const playerKey = c => c.mid + '-' + c.track + (c.audioOnly ? '-audio' : '')
 // Compile the playback order once per edit, not once per animation frame.
 // Each cut into a different part of the same file can warm a second decoder.
@@ -556,8 +561,8 @@ function disconnectPreview(el) {
   state?.gain?.disconnect()
 }
 const previewState = new WeakMap()
-let raf, clock, lastTick, paintedFrame = -1, paintedLayers = ''
-function paint(clips = active(now)) {
+let raf, clock, lastTick, paintedFrame = -1, paintedLayers = '', waitingForCut = false
+function paint(clips = active(now), edgesReady = transitions.ready(clips,now)) {
   // Leave the previous composite on screen while any visible layer is seeking.
   // An empty timeline interval, unlike a pending decode, must still paint black.
   for (const c of clips) {
@@ -566,7 +571,7 @@ function paint(clips = active(now)) {
     const el = players.get(previewKey(c))
     if (!el || (!el.error && (el.seeking || el.readyState < 2 || el.complete === false))) return
   }
-  if (!transitions.ready(clips,now)) return
+  if (!edgesReady) return
   const frame = frameIndex(now)
   const layers = clips.map(c => c.id).join('/')
   if (playing && frame === paintedFrame && layers === paintedLayers) return
@@ -598,6 +603,17 @@ function ensurePlayer(c, m) {
 }
 function sync() {
   const clips = playing ? playbackWindow() : active(now)
+  pointer()
+  if (playing) follow()
+  const edgesReady = transitions.ready(clips,now)
+  if (playing && !edgesReady) {
+    waitingForCut ||= performance.now()
+    if (performance.now()-waitingForCut>4000) {
+      pause()
+      toast('转场画面加载超时，请检查素材后重试')
+      return
+    }
+  } else waitingForCut = false
   const keys = new Set(clips.map(previewKey))
   // When a detached sound still lines up, use the video's native audio clock
   // with the audio clip's controls. Independent offsets still get a decoder.
@@ -646,8 +662,10 @@ function sync() {
     if (m.kind === 'image' || el.error) continue
     const state = previewState.get(el)
     const offset = recordings.offset(c)
-    const target = clamp((now - c.start) * c.speed + c.offset, 0, m.len - 0.001) + offset - c.offset
-    recordings.update(c)
+    const time = clamp((now - c.start) * c.speed + c.offset, 0, m.len - 0.001) + offset - c.offset
+    const target = recordings.run(c) ? time : mediaTime(el,time)
+    if (waitingForCut && !el.paused) el.pause()
+    if (!waitingForCut) recordings.update(c)
     const entered = !state.clip || (state.clip!==c && !recordings.run(c) && !continuousCut(state.clip,c))
     state.clip = c
     if (playing && !clock) clock = { c, el, offset }
@@ -682,10 +700,14 @@ function sync() {
       state.driftSince = 0
       if (error > (playing && entered ? 0.025 : 0.0001)) {
         if (el.seeking) state.pending = true
-        else el.currentTime = target
+        else if (playing || state.lastSeek!==target) {
+          el.currentTime = target
+          state.lastSeek = target
+        }
       }
     }
-    if (playing && el.paused && !el.ended && !state.pending) {
+    if (playing && !waitingForCut && el.paused && !el.ended && !state.pending) {
+      state.lastSeek = undefined
       el.play().catch(e => {
         if (e.name !== 'AbortError' && playing && players.get(previewKey(c)) === el) {
           if (recordings.run(c)) return recordings.fallback(recordings.run(c))
@@ -702,17 +724,19 @@ function sync() {
       if (!m) continue
       const el = ensurePlayer(c, m)
       if (m.kind!=='image') audioOutput(el,previewState.get(el))
-      const offset = recordings.offset(c)
+      let offset = recordings.offset(c)
+      if (!recordings.run(c)) offset = mediaTime(el,offset)
+      previewState.get(el).lastSeek = undefined
       if (!el.seeking && el.readyState >= 1 && Math.abs(el.currentTime - offset) > 0.01)
         el.currentTime = offset
     }
   }
-  paint(clips)
-  pointer()
+  paint(clips,edgesReady)
 }
 function pause() {
   if (!playing) return
   playing = false
+  waitingForCut = false
   previewPlan = null
   clock = null
   cancelAnimationFrame(raf)
@@ -736,14 +760,38 @@ function toggle(stopAt) {
   paintedFrame = -1
   $('#play').innerHTML = icon('pause')
   lastTick = performance.now()
-  sync()
+  let discarded = 0
+  function refreshPlayback() {
+    // A discarded video frame must not leave audio running without a UI clock.
+    try {
+      sync()
+      discarded = 0
+    }
+    catch (error) {
+      if (error.name==='InvalidStateError' && ++discarded<=3) {
+        // An interrupted composite may have left transforms or a clip on the stack.
+        canvas.getContext('2d').reset?.()
+        paintedFrame = -1
+      } else {
+        pause()
+        toast('播放中断，请检查当前片段')
+        console.error(error)
+      }
+    }
+    if (playing) raf = requestAnimationFrame(tick)
+  }
   function tick() {
     const stamp = performance.now()
     const delta = (stamp - lastTick) / 1000
     lastTick = stamp
+    if (waitingForCut) {
+      refreshPlayback()
+      return
+    }
     if (clock) {
       const { c, el, offset } = clock
-      if (!el.seeking && !previewState.get(el).pending && el.readyState >= 2) {
+      // A missing picture need not mean the media clock has stopped.
+      if (!el.seeking && !previewState.get(el).pending && (el.ended || el.readyState >= 1)) {
         const t = c.start + (el.currentTime - offset) / c.speed
         now = el.ended ? end(c) : clamp(t, now, end(c))
       }
@@ -752,16 +800,16 @@ function toggle(stopAt) {
       now = stopAt
       pause()
     } else if (now >= previewDuration()) pause()
-    sync()
-    follow()
-    if (playing) raf = requestAnimationFrame(tick)
+    refreshPlayback()
+    if (!playing) follow()
   }
-  raf = requestAnimationFrame(tick)
+  refreshPlayback()
 }
-function seek(t) {
+function seek(t, retarget = true) {
   pause()
   now = clamp(round(t), 0, duration())
   sync()
+  if (retarget && tab===4 && !timelineDragging) transitions.panel(true)
 }
 $('#play').onclick = canvas.onclick = toggle
 function playheadFrame(span = duration()) {
@@ -1442,7 +1490,11 @@ function tAt(x) {
   return Math.max(0, gridTime((x - strip.getBoundingClientRect().left - origin) / pixels))
 }
 function pointer() {
-  $('#head').style.transform = 'translateX('+xAt(now)+'px)'
+  // Keep the animated transform local even on multi-hour, frame-zoomed strips.
+  const x = xAt(now), base = Math.floor(x/8192)*8192
+  const head = $('#head')
+  if (head.style.left!==base+'px') head.style.left = base+'px'
+  head.style.transform = 'translateX('+(x-base)+'px)'
   const span = previewDuration()
   const currentTime = timecode(frameTime(playheadFrame(span)),true)
   const total = timecode(frameTime(frameCount(span)),true)
@@ -1451,7 +1503,7 @@ function pointer() {
 }
 function follow() {
   const x = xAt(now)
-  if (x < viewport.scrollLeft || x > viewport.scrollLeft + viewport.clientWidth - 4)
+  if (x < viewport.scrollLeft + 7 || x > viewport.scrollLeft + viewport.clientWidth - 8)
     viewport.scrollLeft = Math.max(0, x - viewport.clientWidth * 0.2)
 }
 function ruler() {
@@ -1520,8 +1572,9 @@ const framePreviews = (() => {
             if (project && cell.isConnected && cell.dataset.frame === key) jobs.unshift({m, t, key, cell, distance: 0})
             break
           }
-          if (Math.abs(player.currentTime - t) > 0.00001) {
-            player.currentTime = t
+          const target = mediaTime(player,t)
+          if (Math.abs(player.currentTime - target) > 0.00001) {
+            player.currentTime = target
             await ready(player,'seeked')
           }
           if (!project || media.get(m.id) !== m) continue
@@ -1943,7 +1996,7 @@ strip.onpointerdown = (e) => {
     }
     if (clipSelection.count && e.target.closest('.lane')) clipSelection.clear()
     seek(tAt(e.clientX))
-    drag(e, (v) => seek(tAt(v.clientX)))
+    drag(e, (v) => seek(tAt(v.clientX)), ()=>{ if (tab===4) transitions.panel(true) })
     return
   }
   pause()

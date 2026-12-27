@@ -32,7 +32,7 @@ const transitions = (() => {
     })
   }
 
-  let edges = new WeakMap()
+  let edges = new WeakMap(), chosenId
   function markers() {
     edges = new WeakMap()
     for (const el of $$('.cutMarker')) el.remove()
@@ -47,6 +47,8 @@ const transitions = (() => {
       if (!fx && tab!==4) continue
       const el = document.createElement('button')
       el.className = 'cutMarker'+(fx?' applied':'')
+      el.dataset.cut = b.id
+      if (tab===4 && chosenId===b.id) el.setAttribute('aria-current','true')
       el.title = fx ? types.get(fx.type)+' · '+round(length(pair))+' 秒，点击编辑' : '添加转场'
       el.setAttribute('aria-label',el.title)
       el.style.left = xAt(b.start)+'px'
@@ -60,6 +62,7 @@ const transitions = (() => {
   function choose(b) {
     pause()
     tab = 4
+    trackFocus.set(b.track)
     selected = b.id
     clipSelection.single(b)
     propTab = 0
@@ -94,6 +97,7 @@ const transitions = (() => {
   function clear() {
     for (const item of cache.values()) dispose(item.el)
     cache.clear()
+    chosenId = undefined
     buffer = null
   }
   function still(fx) {
@@ -113,21 +117,29 @@ const transitions = (() => {
       el.onerror = ()=>toast('转场画面读取失败，请检查素材')
     }
     const el = item.el
-    if (m.kind==='video' && el.readyState>=1 && !el.seeking && Math.abs(el.currentTime-time)>.0001)
-      el.currentTime = time
+    // Browsers may round a seek to a sample boundary. Request a given
+    // target once, even when the reported playback time differs slightly.
+    if (m.kind==='video' && el.readyState>=1 && !el.seeking && item.requested!==time) {
+      const target = mediaTime(el,time)
+      item.requested = time
+      if (Math.abs(el.currentTime-target)>.0001) el.currentTime = target
+    }
     return el
   }
   function ready(clips,t) {
+    let complete = true
     for (const c of clips) {
-      const fx = at(c,t,playing ? .65 : 0)
+      const fx = at(c,t,playing ? 2 : 0)
       if (!fx || fx.type==='black' || fx.type==='white') continue
-      const el = still(fx)
+      const frames = [still(fx)]
       if (playing && c===fx.a)
-        still({...fx,other:c,hold:end(c)-Math.min(.001,c.len/2)})
-      if (fx.progress<0) continue
-      if (!el.error && (el.seeking || el.readyState<2 || el.complete===false)) return false
+        frames.push(still({...fx,other:c,hold:end(c)-Math.min(.001,c.len/2)}))
+      // Starting preview just before the cut? Buffer before starting audio.
+      if (fx.progress<0 && !(paintedFrame===-1 && fx.b.start-t<=.5+length(fx)/2)) continue
+      if (frames.some(el=>!el.error && (el.seeking || el.readyState<2 || el.complete===false)))
+        complete = false
     }
-    return true
+    return complete
   }
   let buffer
   function composite(ctx,w,h,fx,draw) {
@@ -188,13 +200,16 @@ const transitions = (() => {
     }
   }
 
-  function panel() {
+  function panel(onlyIfChanged=false) {
     const pairs = cuts()
     const near = pairs.filter(p=>p.b.track===trackFocus.index)
     const options = near.length?near:pairs
-    const preferred = options.find(p=>p.b.id===selected) || options.find(p=>p.a.id===selected)
-    const pair = preferred || options.reduce((best,p)=>
+    const pair = options.reduce((best,p)=>
       !best || Math.abs(p.b.start-now)<Math.abs(best.b.start-now)?p:best,null)
+    if (onlyIfChanged && chosenId===pair?.b.id) return
+    chosenId = pair?.b.id
+    for (const el of $$('.cutMarker[aria-current]')) el.removeAttribute('aria-current')
+    if (pair) $('.cutMarker[data-cut="'+CSS.escape(chosenId)+'"]')?.setAttribute('aria-current','true')
     const covered = pair && pair.b.track===0 && active(pair.b.start).some(c=>c.track===1)
     const fx = pair && effect(pair)
     const disabled = !pair || locked(pair.b)
@@ -237,7 +252,7 @@ const transitions = (() => {
     slider.onchange = ()=>{ if (fx) apply(fx.type) }
     $('#cutRemove').onclick = ()=>apply(null)
     $('#cutPreview').onclick = ()=>{
-      seek(Math.max(pair.a.start,pair.b.start-length(pair)/2-.4))
+      seek(Math.max(pair.a.start,pair.b.start-length(pair)/2-.4),false)
       follow()
       toggle(Math.min(end(pair.b),pair.b.start+length(pair)/2+.4))
     }
