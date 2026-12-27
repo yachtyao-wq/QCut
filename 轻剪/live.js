@@ -186,9 +186,124 @@ const liveCapture = (() => {
       (s.directory ? ' · 工程已存 '+s.archived+' 段' : '') +
       (s.archiveError ? '\n'+s.archiveError : '') + (s.notice ? '\n' + s.notice : '')
   }
+  // Keep history local to this browser. A failed storage operation must never stop capture.
+  const historyKey = 'qcut.liveHistory.v1'
+  const historyLimit = 20
+  let memoryHistory = [], temporaryHistory = false, nextSource = null
+  function validSource(url) {
+    if (typeof url!=='string' || url.length>4096 || !/^rtmps?:\/\/[^/\s]+\/\S+$/i.test(url) ||
+        /[\\\s#\x00-\x1f]/.test(url)) return false
+    try {
+      const u = new URL(url)
+      return !!u.hostname && !u.username && !u.password && u.port!=='0' && /[^/]/.test(u.pathname)
+    } catch { return false }
+  }
+  function historyEntries() {
+    if (temporaryHistory) return memoryHistory
+    let stored
+    try { stored = localStorage.getItem(historyKey) }
+    catch { temporaryHistory = true; return memoryHistory }
+    try {
+      const rows = JSON.parse(stored)
+      if (!Array.isArray(rows)) return []
+      return rows.filter(r=>r && validSource(r.url) && validSegmentSeconds(r.seconds) &&
+        ['v1','v2','bin'].includes(r.target) && typeof r.transcode==='boolean' &&
+        Number.isSafeInteger(r.time) && r.time>0 && r.time<8640000000000000).slice(0,historyLimit)
+    } catch { return [] }
+  }
+  function saveHistory(rows) {
+    if (nextSource && !rows.some(r=>r.url===nextSource)) nextSource = null
+    if (!temporaryHistory) {
+      try {
+        if (rows.length) localStorage.setItem(historyKey,JSON.stringify(rows))
+        else localStorage.removeItem(historyKey)
+        return
+      } catch {
+        temporaryHistory = true
+        toast('本机存储不可用，历史记录的变更仅在本页有效。')
+      }
+    }
+    memoryHistory = rows
+  }
+  function rememberSource(entry) {
+    const others = historyEntries().filter(row=>row.url!==entry.url)
+    saveHistory([entry,...others].slice(0,historyLimit))
+  }
+  const historyButton = `<button id="historyToggle" aria-controls="streamHistory" aria-expanded="false">
+            <span>拉流历史<span id="historyCount"></span></span>${icon('chevron-down')}
+          </button>`
+  const historyPanel = `<div id="streamHistory" hidden>
+          <div class="streamBar">最近使用<button class="danger" id="clearStreams">清空记录</button></div>
+          <div id="streamList"></div>
+        </div>`
+  const sourceLabel = url=>url.split('?')[0]+(url.includes('?') ? '?…' : '')
+  function setupHistory(select) {
+    const toggle = $('#historyToggle'), panel = $('#streamHistory')
+    const list = $('#streamList'), clear = $('#clearStreams')
+    function show(expanded) {
+      panel.hidden = !expanded
+      toggle.setAttribute('aria-expanded',String(expanded))
+      clear.textContent = '清空记录'
+    }
+    function renderHistory() {
+      const entries = historyEntries()
+      if ($('#nextStream')) {
+        if (!entries.some(r=>r.url===nextSource)) nextSource = null
+        $('#nextStream').textContent = nextSource ? '下次预填 '+sourceLabel(nextSource) : '可为下一次录制预选地址，当前录制不受影响。'
+        $('#cancelNext').hidden = !nextSource
+      }
+      $('#historyCount').textContent = entries.length ? ' · '+entries.length : ''
+      clear.hidden = !entries.length
+      clear.textContent = '清空记录'
+      list.replaceChildren()
+      if (!entries.length) list.textContent = '暂无记录。勾选记住地址后，录到首段就会出现在这里。'
+      for (const entry of entries) {
+        const row = document.createElement('div')
+        row.className = 'streamRow'
+        const pick = document.createElement('button')
+        pick.className = 'pickStream'
+        const title = document.createElement('span')
+        const label = sourceLabel(entry.url)
+        title.textContent = label
+        pick.title = label
+        const detail = document.createElement('small')
+        detail.textContent = [displayTime(entry.time),segmentLabel(entry.seconds),
+          {v1:'V1',v2:'V2',bin:'仅素材库'}[entry.target],entry.transcode?'兼容转码':'原码'].join(' · ')
+        pick.append(title,detail)
+        pick.onclick = ()=>{
+          show(false)
+          select(entry)
+        }
+        const remove = document.createElement('button')
+        remove.className = 'danger removeStream'
+        remove.title = '删除此条记录'
+        remove.setAttribute('aria-label','删除记录 '+label)
+        remove.innerHTML = icon('trash-2')
+        remove.onclick = ()=>{
+          saveHistory(historyEntries().filter(r=>r.url!==entry.url))
+          renderHistory()
+        }
+        row.append(pick,remove)
+        list.append(row)
+      }
+    }
+    toggle.onclick = ()=>{
+      if (panel.hidden) renderHistory()
+      show(panel.hidden)
+    }
+    clear.onclick = ()=>{
+      if (clear.textContent==='清空记录') { clear.textContent = '确认清空'; return }
+      saveHistory([])
+      renderHistory()
+    }
+    panel.addEventListener('historychange',renderHistory)
+    renderHistory()
+  }
+
   function open() {
     if (lastProject!==project.id) {
       lastProject = project.id
+      nextSource = null
       lastFolder = lastNotice = ''
     }
     if (state) {
@@ -197,16 +312,36 @@ const liveCapture = (() => {
       modal('拉流录制', `<div class="formatNote" id="liveSummary"></div>
         <p>${target}
         可关闭此窗口继续剪辑。导出时暂缓导入，录制会继续。</p>
+        <div class="streamField nextStreamField">
+          <div class="streamBar"><span>下次录制</span>${historyButton}</div>
+          ${historyPanel}
+          <div class="streamBar"><span id="nextStream" aria-live="polite"></span><button id="cancelNext" hidden>取消预选</button></div>
+        </div>
         <p class="hint">保存位置<br>${esc(lastFolder)}</p>`,
         '停止录制', () => stop())
+      const panel = $('#streamHistory')
+      const preselect = url=>{
+        nextSource = url
+        panel.dispatchEvent(new Event('historychange'))
+      }
+      setupHistory(entry=>preselect(entry.url))
+      $('#cancelNext').onclick = ()=>preselect(null)
       $('dialog .secondary').textContent = '继续剪辑'
       $('dialog .primary').disabled = state.stopping
       refresh()
       return
     }
     modal('拉流录制', `<div class="formatGrid" id="liveForm">
-      <label class="wide">直播地址<input type="text" id="streamURL" autocomplete="off" spellcheck="false"
-        placeholder="rtmp://服务器/应用/直播流" maxlength="4096"></label>
+      <div class="wide streamField">
+        <div class="streamBar">
+          <label for="streamURL">直播地址</label>
+          ${historyButton}
+        </div>
+        <input type="text" id="streamURL" autocomplete="off" spellcheck="false"
+          placeholder="rtmp://服务器/应用/直播流" maxlength="4096">
+        ${historyPanel}
+        <label class="rememberSource"><input type="checkbox" id="rememberStream" checked><span id="rememberHint"></span></label>
+      </div>
       <label>目标分段时长<select id="segmentSeconds">
         ${choices([...presets,['custom','自定义']],10)}</select></label>
       <label>分段去向<select id="liveTarget"><option value="v1">素材库 + V1 末尾</option><option value="v2">素材库 + V2 末尾</option><option value="bin">仅加入素材库</option></select></label>
@@ -229,12 +364,40 @@ const liveCapture = (() => {
     if (!desktop && !same) $('#runtimeHelp').hidden = false
     const picker = $('#segmentSeconds'), custom = $('#customSeconds')
     const previous = validSegmentSeconds(project.segmentSeconds) ? project.segmentSeconds : 10
-    picker.value = presets.some(([v])=>v===previous) ? String(previous) : 'custom'
-    if (picker.value==='custom') custom.value = previous
+    function setDuration(seconds) {
+      picker.value = presets.some(([v])=>v===seconds) ? String(seconds) : 'custom'
+      custom.value = picker.value==='custom' ? seconds : ''
+      showCustom()
+    }
     function showCustom() {
       $('#customSegment').hidden = custom.disabled = picker.value!=='custom'
     }
-    showCustom()
+    setDuration(previous)
+    const input = $('#streamURL'), remember = $('#rememberStream')
+    function updateRemember() {
+      const signed = input.value.includes('?')
+      if (signed) remember.checked = false
+      $('#rememberHint').textContent = (temporaryHistory ? '仅在本页' : '在本机') +
+        (signed ? '记住完整地址（含查询参数）和设置' : '记住此地址和录制设置')
+    }
+    function fillSource(entry) {
+      input.value = entry.url
+      setDuration(entry.seconds)
+      $('#liveTarget').value = entry.target
+      $('#liveMode').value = entry.transcode ? 'transcode' : 'copy'
+      updateRemember()
+      feedback.classList.remove('invalid')
+      feedback.textContent = '已填入历史地址和录制设置，确认后点「开始录制」。'
+      input.focus()
+    }
+    setupHistory(fillSource)
+    input.addEventListener('input',updateRemember)
+    updateRemember()
+    if (nextSource) {
+      const selected = historyEntries().find(r=>r.url===nextSource)
+      if (selected) fillSource(selected)
+      nextSource = null
+    }
     picker.onchange = ()=>{
       showCustom()
       if (!custom.disabled) custom.focus()
@@ -249,10 +412,11 @@ const liveCapture = (() => {
     }
     if (!project || importing || exporting || busy || state) return fail('请等待当前操作完成。')
     const url = $('#streamURL').value.trim()
-    if (!/^rtmps?:\/\/[^/\s]+\/\S+$/i.test(url)) return fail('请填写完整的 RTMP 或 RTMPS 地址。')
+    if (!validSource(url)) return fail('请填写完整的 RTMP 或 RTMPS 地址。')
     const app = project
     const session = Array.from(crypto.getRandomValues(new Uint8Array(16)), n=>n.toString(16).padStart(2,'0')).join('')
-    const track = {v1:0, v2:1, bin:null}[$('#liveTarget').value]
+    const target = $('#liveTarget').value
+    const track = {v1:0, v2:1, bin:null}[target]
     const choice = $('#segmentSeconds').value
     const seconds = choice==='custom' ? $('#customSeconds').valueAsNumber : Number(choice)
     if (!validSegmentSeconds(seconds)) {
@@ -260,10 +424,12 @@ const liveCapture = (() => {
       return fail('分段时长请输入 1 至 '+maxSegmentSeconds+' 之间的整数秒。')
     }
     const transcode = $('#liveMode').value === 'transcode'
+    const historyEntry = $('#rememberStream').checked ? {url,seconds,target,transcode,time:Date.now()} : null
     const submit = $('dialog .primary')
     const help = $('#runtimeHelp')
     help.hidden = true
     submit.disabled = true
+    form.querySelector('.streamField').inert = true
     feedback.textContent = '正在连接本机录制服务…'
     feedback.classList.remove('invalid')
     let issued = false
@@ -318,7 +484,7 @@ const liveCapture = (() => {
         save()
       }
       const s = state = {session,track,seconds,elapsed:0,next:0,count:0,stopping:false,notice:'',app,
-        directory,archived:0,files:new Map(),archiveError:''}
+        directory,archived:0,files:new Map(),archiveError:'',historyEntry}
       dialog.close()
       refresh()
       poll(s)
@@ -328,6 +494,7 @@ const liveCapture = (() => {
       fail(e.message)
     } finally {
       submit.disabled = false
+      form.querySelector('.streamField').inert = false
     }
   }
 
@@ -438,6 +605,11 @@ const liveCapture = (() => {
         misses = 0
         s.elapsed = result.elapsed
         s.count = result.count
+        if (s.count>0 && s.historyEntry) {
+          rememberSource(s.historyEntry)
+          s.historyEntry = null
+          $('#streamHistory')?.dispatchEvent(new Event('historychange'))
+        }
         s.stopping ||= result.stopping || result.closed
         s.notice = result.error || ''
         refresh()

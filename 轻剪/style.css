@@ -1835,3 +1835,28 @@ body.phoneEditor:not(.atHome) {
 .runtimeHelp p { margin:9px 0 0; font-size:12px; color:#bcc7d1; line-height:1.65 }
 dialog:has(#liveForm) .actions { position:sticky; bottom:0; padding:8px 0; background:#26272d }
 #runtimeHelp:not([hidden]) ~ .hint { display:none }
+
+/* Local stream history shares the live dialog, without covering its controls. */
+.streamBar, .streamRow, .rememberSource { display:flex; align-items:center }
+.streamBar { justify-content:space-between; gap:8px }
+.streamBar button { height:26px; padding:0 4px; font-size:12px }
+#historyToggle { color:var(--mint); gap:4px }
+#historyToggle svg { width:15px; height:15px }
+#historyToggle[aria-expanded=true] svg { transform:rotate(180deg) }
+.rememberSource { gap:6px; cursor:pointer; line-height:1.6; color:#aeb6c1 }
+#liveForm #rememberStream { width:14px; height:14px; margin:0; accent-color:var(--mint) }
+#streamHistory { min-width:0; padding:5px 6px; border:1px solid #3c454e; border-radius:7px; background:#1b1c22 }
+#streamHistory .streamBar { padding:0 5px 3px 8px }
+#streamList { max-height:min(185px,28dvh); overflow:auto; overscroll-behavior:contain; line-height:1.65 }
+#streamList:not(:has(.streamRow)) { padding:9px; color:#aeb6c1 }
+.streamRow { border-top:1px solid #ffffff0f; gap:4px; padding:2px 0 }
+.pickStream { flex:1; min-width:0; height:auto; padding:7px 8px; display:grid; grid-template-columns:minmax(0,1fr); gap:2px; text-align:left }
+.pickStream span { color:#e8ebf2; font-size:13px; overflow:hidden; text-overflow:ellipsis }
+.pickStream small { color:#a8b3bf; font-size:11px; white-space:normal }
+.pickStream:hover span { color:var(--mint) }
+.removeStream { width:34px; height:34px; color:#a8b3bf }
+.removeStream svg { width:15px }
+dialog:has(#liveSummary) { width:min(530px,95vw) }
+.nextStreamField { display:grid; gap:6px; font-size:12px; color:#bec1ca }
+#nextStream { overflow-wrap:anywhere; line-height:1.6 }
+#cancelNext { color:var(--mint) }

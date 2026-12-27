@@ -1,0 +1,150 @@
+// Isolated browser profile, simulated recorder and local sample video only.
+const assert = require('node:assert/strict')
+const {chromium} = require('playwright')
+const path = require('node:path')
+const root = path.resolve(__dirname,'..')
+const source = 'rtmp://test.invalid/live/123456'
+const other = 'rtmps://test.invalid/live/789'
+const sensitive = other+'?auth=example-only'
+const key = 'qcut.liveHistory.v1'
+
+async function check() {
+  const b = await chromium.launch({channel:'chrome'})
+  try {
+    const p = await b.newPage({viewport:{width:1280,height:820}})
+    p.setDefaultTimeout(8000)
+    const errors = [], starts = []
+    let closed = false, count = 1
+    p.on('pageerror',e=>errors.push(e.message))
+    await p.route('http://localhost:19372/**',async r=>{
+      const request = r.request()
+      if (new URL(request.url()).pathname==='/')
+        return r.fulfill({path:path.join(root,'央视频轻剪.html'),contentType:'text/html'})
+      if (!request.url().endsWith('/api/live')) return r.abort()
+      const data = request.postDataJSON()
+      if (data.action==='start') { starts.push(data); closed = false }
+      if (data.action==='stop') closed = true
+      if (data.action==='segment') return r.fulfill({
+        path:path.join(root,'assets/cliff.mp4'),
+        headers:{'X-QJ-Name':'20261227-000000-abcdef-000000.mp4','X-QJ-Time':'1000000'}
+      })
+      return r.fulfill({json:{available:true,elapsed:6,count,closed,folder:'sample',maxSegmentSeconds:3600}})
+    })
+    const read = ()=>p.evaluate(k=>JSON.parse(localStorage.getItem(k)||'[]'),key)
+    const open = async()=>{
+      await p.click('#liveOpen')
+      await p.waitForSelector('#streamURL')
+    }
+    const list = ()=>p.click('#historyToggle')
+    const run = async(during)=>{
+      const before = await p.evaluate(()=>project.assetIds.length)
+      await p.click('dialog .primary')
+      await p.waitForFunction(n=>liveCapture.active && project.assetIds.length===n,before+count)
+      if (during) await during()
+      await p.click('#liveStop')
+      await p.waitForFunction(()=>!liveCapture.active)
+      if (!count) await p.click('dialog .close')
+    }
+    await p.goto('http://localhost:19372/')
+    await p.click('#demo')
+    await open()
+    await list()
+    assert.match(await p.textContent('#streamList'),/暂无记录/)
+    await list()
+    await p.fill('#streamURL',source)
+    await p.selectOption('#liveTarget','v2')
+    await p.selectOption('#liveMode','transcode')
+    await p.selectOption('#segmentSeconds','custom')
+    await p.fill('#customSeconds','47')
+    await run()
+    assert.equal((await read())[0].url,source)
+    assert.equal(await p.evaluate(()=>manifest(project).includes('test.invalid')),false)
+    await p.reload()
+    await p.click('#demo')
+    await open()
+    await p.fill('#streamURL',other)
+    await run()
+    await open()
+    await list()
+    assert.deepEqual(await p.locator('.pickStream span').allTextContents(),[other,source])
+    if (process.env.QCUT_PREVIEW)
+      await p.locator('dialog').screenshot({path:process.env.QCUT_PREVIEW})
+    await p.locator('.pickStream').nth(1).click()
+    assert.equal(starts.length,2)
+    assert.deepEqual(await p.evaluate(()=>['streamURL','segmentSeconds','customSeconds','liveTarget','liveMode']
+      .map(id=>document.getElementById(id).value)),[source,'custom','47','v2','transcode'])
+    await p.selectOption('#segmentSeconds','30')
+    await run(async()=>{
+      await p.click('#liveOpen')
+      await list()
+      await p.locator('.pickStream').nth(1).click()
+      assert.ok((await p.textContent('#nextStream')).includes(other))
+      await p.click('#cancelNext')
+      assert.ok(!(await p.textContent('#nextStream')).includes(other))
+      await list()
+      await p.locator('.pickStream').nth(1).click()
+      assert.equal(starts.length,3)
+      assert.equal(starts.at(-1).url,source)
+      assert.equal(await p.evaluate(()=>liveCapture.active),true)
+      await p.click('dialog .secondary')
+    })
+    assert.deepEqual((await read()).map(e=>[e.url,e.seconds]),[[source,30],[other,10]])
+    await open()
+    assert.equal(await p.inputValue('#streamURL'),other)
+    assert.equal(await p.inputValue('#liveTarget'),'v1')
+    assert.equal(starts.length,3)
+    await p.fill('#streamURL',sensitive)
+    assert.equal(await p.isChecked('#rememberStream'),false)
+    await run()
+    assert.ok(!JSON.stringify(await read()).includes('auth='))
+    await open()
+    await p.fill('#streamURL',sensitive)
+    await p.check('#rememberStream')
+    await run()
+    await open()
+    await list()
+    assert.equal((await read())[0].url,sensitive)
+    assert.ok(!(await p.innerHTML('#streamList')).includes('auth='))
+    await p.locator('.pickStream').first().click()
+    assert.equal(await p.inputValue('#streamURL'),sensitive)
+    await list()
+    await p.locator('.removeStream').first().click()
+    assert.deepEqual((await read()).map(e=>e.url),[source,other])
+    await p.click('#clearStreams')
+    assert.equal((await read()).length,2)
+    await p.click('#clearStreams')
+    assert.deepEqual(await read(),[])
+    await list()
+    await p.fill('#streamURL',other)
+    count = 0
+    await run()
+    assert.deepEqual(await read(),[])
+    count = 1
+    await p.evaluate(k=>localStorage.setItem(k,JSON.stringify(Array.from({length:20},(_,i)=>({
+      url:'rtmp://example.invalid/live/'+i,seconds:10,time:Date.now()-i*1000,target:'bin',transcode:false
+    })))),key)
+    await open()
+    await p.fill('#streamURL',source)
+    await run()
+    const limited = await read()
+    assert.equal(limited.length,20)
+    assert.equal(limited[0].url,source)
+    assert.equal(limited[19].url,'rtmp://example.invalid/live/18')
+    await p.evaluate(k=>localStorage.setItem(k,'invalid'),key)
+    await open()
+    await list()
+    assert.match(await p.textContent('#streamList'),/暂无记录/)
+    await list()
+    await p.fill('#streamURL',source)
+    await p.evaluate(()=>Object.defineProperty(window,'localStorage',{get(){throw new Error('unavailable')}}))
+    count = 1
+    await run()
+    await open()
+    await list()
+    assert.equal(await p.textContent('.pickStream span'),source)
+    assert.match(await p.textContent('#rememberHint'),/仅在本页/)
+    assert.deepEqual(errors,[])
+    console.log('通过拉流历史跨工程选取、回填、去重、录制中预选、20 条上限、鉴权参数保护、删除清空、空录制和存储受限测试')
+  } finally { await b.close() }
+}
+check().catch(e=>{console.error(e);process.exitCode=1})
