@@ -1902,3 +1902,56 @@ dialog:has(#liveSummary) { width:min(530px,95vw) }
 .phoneEditor .transitionPanel { padding-bottom:12px }
 .cutHint { color:#f2c58c; line-height:1.55 }
 .trackHead { cursor:pointer }
+
+/* Editing controls and overlays are outside the composited image. */
+#previewQuality, #frameTools {color:#cdd1da;padding:0 7px;height:28px;border-radius:5px;flex:none;font-size:12px}
+#frameTools svg {width:16px}
+#previewQuality:hover, #frameTools:hover, .pictureActions button:hover {background:#233936;color:var(--mint)}
+.pictureActions {gap:5px;flex-wrap:wrap}
+.pictureActions button, #resetCrop {background:#33353d;border-radius:5px;font-size:12px;padding:6px 8px}
+.toolbar {overflow-x:auto;scrollbar-width:thin}
+.toolbar button {white-space:nowrap;flex-shrink:0}
+.toolbar :is(#trackTools,#rangeTools,#markTools,#recentTools) {padding-inline:6px;font-size:12px;gap:3px}
+.toolbar #trackTools svg {width:15px}
+#popup {max-height:calc(100dvh - 12px);overflow:auto}
+#rangeTools.active {color:var(--mint);background:#1a3837}
+#markList {max-height:53vh;overflow:auto}
+#markList .row {gap:8px;margin:8px 0}
+#markList input {min-width:0;flex:1}
+#markList button:first-child {color:var(--mint);font:12px monospace}
+#annotations {position:absolute;inset:0;pointer-events:none;z-index:4}
+.rangeShade {position:absolute;inset-block:0;background:#33efd00d;border-inline:1px solid #4cf0db99;border-top:3px solid var(--mint)}
+.rangePin,.timeMark {pointer-events:auto;position:absolute;top:0;height:18px;width:16px;font:700 11px monospace;
+  padding:0;border-radius:3px;background:var(--mint);color:#12181c;cursor:ew-resize;touch-action:none}
+.rangePin.in {transform:translateX(-100%)}
+.timeMark {top:calc(var(--ruler) - 11px);width:10px;height:11px;background:#ffc65e;transform:translateX(-50%);cursor:pointer;clip-path:polygon(0 0,100% 0,100% 60%,50% 100%,0 60%)}
+.clip.grouped .clipName:before {content:'⛓';color:#b8fff4}
+[data-kind=text] .clip {background:#56432c;color:#ffd99a}
+[data-kind=text] .clip.selected {background:#796335}
+[data-kind=audio] .clip {background:#473962;color:#e7dbff}
+[data-kind=text] .clipName,[data-kind=audio] .clipName {height:100%}
+.manyTracks #viewport {overflow-y:auto}
+.manyTracks #headers {overflow:hidden;padding-bottom:18px}
+.manyTracks #strip {height:max-content;min-height:100%}
+.manyTracks #ruler,.manyTracks #allMedia {position:sticky;top:0;background:#202126;z-index:4}
+#pictureBox,#cropBox {position:absolute;outline:2px solid var(--mint);outline-offset:-2px;pointer-events:auto;cursor:move;touch-action:none}
+#pictureBox i,#cropBox i,#pictureBox b {position:absolute;background:white;width:15px;height:15px;border-radius:3px;box-shadow:0 1px 6px #0009}
+:is(#pictureBox,#cropBox) i:nth-child(1) {top:0;left:0;cursor:nwse-resize}
+:is(#pictureBox,#cropBox) i:nth-child(2) {top:0;right:0;cursor:nesw-resize}
+:is(#pictureBox,#cropBox) i:nth-child(3) {bottom:0;left:0;cursor:nesw-resize}
+:is(#pictureBox,#cropBox) i:nth-child(4) {bottom:0;right:0;cursor:nwse-resize}
+#pictureBox b {left:50%;top:6px;transform:translateX(-50%);border-radius:50%;height:23px;width:23px;color:#122426;text-align:center;line-height:23px;cursor:grab}
+#captionLayer.guideX:before,#captionLayer.guideY:after {content:'';position:absolute;inset:0 auto 0 50%;border-left:1px dashed var(--mint);z-index:2}
+#captionLayer.guideY:after {inset:50% 0 auto 0;border:0;border-top:1px dashed var(--mint)}
+#cropStage {position:relative;overflow:hidden;margin:16px auto;background:#101113}
+#cropStage canvas {width:100%;height:100%}
+#cropBox {box-shadow:0 0 0 100vmax #0009}
+.cropTools {font-size:12px;gap:5px;color:#babec6}
+@media(max-width:1320px){
+  .toolbar #separate span, .playerTop b {display:none}
+  .toolbar {gap:1px;padding-inline:5px}
+}
+.manyTracks #head div {top:var(--vertical,0px)}
+.manyTracks #annotations button {transform:translateY(var(--vertical,0px))}
+.manyTracks #annotations .in {transform:translate(-100%,var(--vertical,0px))}
+.manyTracks #annotations .timeMark {transform:translate(-50%,var(--vertical,0px))}

@@ -60,13 +60,13 @@ async function audioSection(reader, clip, check) {
   return result
 }
 
-async function mixAudio(check) {
+async function mixAudio(check, from=0, to=duration()) {
   const clips = project.clips.filter((c) => {
     const m = source(c), track = project.tracks[c.track]
-    return !c.detached && !track.hidden && !track.mute && c.volume > 0 && m?.file && m.kind !== 'image'
+    return c.start<to && end(c)>from && !c.detached && !track.hidden && !track.mute && c.volume > 0 && m?.file && m.kind !== 'image'
   })
   if (!clips.length) return
-  const ctx = new OfflineAudioContext(2, Math.ceil(duration() * sampleRate), sampleRate)
+  const ctx = new OfflineAudioContext(2, Math.ceil(round(to-from) * sampleRate), sampleRate)
   const readers = new Map()
   let audio = false
   try {
@@ -81,16 +81,18 @@ async function mixAudio(check) {
         joined = run.length>1 ? await recordings.audioBuffer(run,ctx,check) : null
       }
       const m = source(c)
+      const begin = Math.max(from,c.start), finish = Math.min(to,end(c))
+      const skip = begin-c.start
       let buf, offset
       try {
         if (joined) {
           buf = joined.buffer
-          offset = c.start-joined.origin
+          offset = begin-joined.origin
         } else {
           if (!readers.has(m.id)) readers.set(m.id, await audioReader(m, ctx))
           const reader = readers.get(m.id)
           if (!reader) continue // Container explicitly has no audio track.
-          const section = m.videoStart ? {...c,offset:c.offset+m.videoStart} : c
+          const section = {offset:c.offset+(m.videoStart || 0)+skip*c.speed,len:finish-begin,speed:c.speed}
           buf = reader.buffer || await audioSection(reader, section, check)
           offset = reader.buffer ? section.offset : 0
         }
@@ -103,19 +105,15 @@ async function mixAudio(check) {
       const src = ctx.createBufferSource(), gain = ctx.createGain()
       src.buffer = buf
       src.playbackRate.value = c.speed
-      // Schedule each clip separately before mixing, in timeline seconds.
-      const level = c.volume / 100
-      const fadeInEnd = round(c.start + c.fadeIn)
-      const fadeOutStart = round(end(c) - c.fadeOut)
-      gain.gain.setValueAtTime(c.fadeIn ? 0 : level, c.start)
-      if (c.fadeIn) gain.gain.linearRampToValueAtTime(level, fadeInEnd)
-      if (c.fadeOut) {
-        if (fadeOutStart > fadeInEnd) gain.gain.setValueAtTime(level, fadeOutStart)
-        gain.gain.linearRampToValueAtTime(0, end(c))
+      // Evaluate the original fade at the range edges, including cuts inside a ramp.
+      gain.gain.setValueAtTime(clipGain(c,begin),begin-from)
+      for (const t of [c.start+c.fadeIn,end(c)-c.fadeOut]) {
+        if (t>begin && t<finish) gain.gain.linearRampToValueAtTime(clipGain(c,t),t-from)
       }
+      gain.gain.linearRampToValueAtTime(clipGain(c,finish),finish-from)
       src.connect(gain).connect(ctx.destination)
-      src.start(c.start, offset)
-      src.stop(end(c))
+      src.start(begin-from,offset)
+      src.stop(finish-from)
       audio = true
     }
   } finally {
@@ -265,13 +263,15 @@ async function renderVideo(options, check, progress) {
     throw Error('请检查导出尺寸、帧率及编码组合')
   const [width,height] = size
   const webm = format === 'webm', rate = exactFPS(fps)
-  const count = Math.ceil(duration()*rate - 1e-6)
+  const [from,to] = options.range || [0,duration()]
+  if (!(from>=0 && to>from && to<=duration()+1e-7)) throw Error('导出区间无效')
+  const count = Math.ceil(round(to-from)*rate - 1e-6)
   const video = videoConfig(options)
   if (!await canEncode(video)) throw Error('当前浏览器不支持所选编码参数，请更换编码或降低分辨率。')
   const surface = document.createElement('canvas')
   surface.width = width
   surface.height = height
-  const mix = await mixAudio(check)
+  const mix = await mixAudio(check,from,to)
   check()
   const audio = mix && await audioConfig(webm)
   if (mix && !audio) throw Error('当前浏览器不支持所需的音频编码，请更换格式或浏览器。')
@@ -317,7 +317,7 @@ async function renderVideo(options, check, progress) {
   })
   const elements = new Map()
   async function frameFor(c, t, k = playerKey(c)) {
-    if (c.track === 2) return
+    if (isText(c.track)) return
     const m = source(c)
     if (!m) throw Error('部分素材丢失，请检查时间线。')
     if (m.kind === 'audio') return
@@ -339,11 +339,28 @@ async function renderVideo(options, check, progress) {
   }
   try {
     encoder.configure(video)
+    const ordered = project.clips.filter(c=>!project.tracks[c.track].hidden && c.start<to && end(c)>from &&
+      (isText(c.track) || source(c)?.kind!=='audio')).sort((a,b)=>a.start-b.start)
+    let upcoming=0, visible=[]
     for (let i = 0; i < count; i++) {
       check()
       if (failure) throw failure
-      const t = i / rate,
-        clips = active(t)
+      const t = from + i / rate
+      while (upcoming<ordered.length && ordered[upcoming].start<=t+1e-8) visible.push(ordered[upcoming++])
+      visible=visible.filter(c=>end(c)>t+1e-8)
+      const clips=visible.sort(layerOrder)
+      if (elements.size>12) {
+        const keep=new Set(clips.map(playerKey))
+        for (const c of clips) {
+          const fx=transitions.at(c,t)
+          if (fx) keep.add('edge-'+playerKey(fx.other))
+        }
+        for (const [key,el] of elements) if (!keep.has(key)) {
+          el.removeAttribute('src')
+          el.load?.()
+          elements.delete(key)
+        }
+      }
       const frames = clips.map(c=>frameFor(c,t))
       for (const c of clips) {
         const fx = transitions.at(c,t)
@@ -353,7 +370,7 @@ async function renderVideo(options, check, progress) {
       await Promise.all(frames)
       compose(surface, clips, c=>elements.get(playerKey(c)),t,
         fx=>elements.get('edge-'+playerKey(fx.other)))
-      const timestamp = Math.round(t * 1e6)
+      const timestamp = Math.round(i / rate * 1e6)
       const frame = new VideoFrame(surface, { timestamp, duration: Math.round((i+1) / rate * 1e6) - timestamp })
       encoder.encode(frame, { keyFrame: i % Math.round(2 * rate) === 0 })
       frame.close()
@@ -433,10 +450,12 @@ async function startExport(options, name) {
 
 const outputFields = ['container','codec','quality','outputFPS','widthPx','heightPx','bitrateMode','acceleration','mbps']
 function exportDialog() {
+  const range = studio.range()
   if (importing) return toast('请等待素材导入完成')
   let options, revision = 0
   modal('导出视频', `<div id="exportForm" class="formatGrid">
     <label class="wide">文件名<input type="text" id="exportName" maxlength="100" value="${esc(project.name)}"></label>
+    ${range ? '<label class="wide">导出范围<select id="outputRange"><option value="all">完整时间线</option><option value="range" selected>选中区间 · '+timecode(range[0],true)+' 至 '+timecode(range[1],true)+' · 时长 '+timecode(range[1]-range[0],true)+'</option></select></label>' : ''}
     <label>封装格式<select id="container">${choices([['mp4','MP4'],['webm','WebM']],'mp4')}</select></label>
     <label>视频编码<select id="codec">${choices(videoFormats.mp4,'avc')}</select></label>
     <label>分辨率<select id="quality">${qualityChoices(project.ratio,'project',project.size)}</select></label>
@@ -522,7 +541,8 @@ function exportDialog() {
     row.forEach((ok,i)=>accel.options[i].disabled = !ok)
     if (!row[accel.selectedIndex]) accel.selectedIndex = row.indexOf(true)
     const c = candidates[codec.selectedIndex]
-    const fileMB = (c.bitrate + (audio?.bitrate || 0))*duration()/8e6
+    const bounds = $('#outputRange')?.value==='range' ? range : null
+    const fileMB = (c.bitrate + (audio?.bitrate || 0))*(bounds ? bounds[1]-bounds[0] : duration())/8e6
     const estimated = fileMB >= 1000 ? (fileMB/1000).toFixed(2)+' GB' : fileMB.toFixed(1)+' MB'
     const sound = audio ? (audio.codec === 'opus' ? 'Opus' : 'AAC') : '无可用音频编码器'
     const lines = [size.join(' × ') + '  ·  ' + fps + ' fps  ·  ' + c.bitrate/1e6 + ' Mbps  ·  约 ' + estimated,
@@ -532,7 +552,7 @@ function exportDialog() {
     if (fileMB > 1000) lines.push('成片较大，导出需要充足内存。可降低码率或分段导出。')
     if (!audio) lines.push('若有声音，请切换格式或浏览器。')
     message(lines.join('\n'))
-    options = {...c, acceleration:accel.value}
+    options = {...c, acceleration:accel.value, range:bounds}
     submit.disabled = false
   }
   form.oninput = update

@@ -116,7 +116,7 @@ const waveforms = (() => {
     if (!project) return
     const nodes = $$('.waveform')
     if (!nodes.length) return
-    const clips = new Map(project.clips.map(c=>[c.id,c]))
+    const clips = mountedClips
     const left = viewport.scrollLeft, right = left + viewport.clientWidth
     const ratio = Math.min(2,window.devicePixelRatio || 1)
     const pending = new Set()

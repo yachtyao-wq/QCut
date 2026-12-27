@@ -54,7 +54,7 @@ const captionFonts = (() => {
       <div id="fontSample" dir="auto"></div>
       <div id="fontChoice" aria-live="polite"></div>
     </div>`,'应用字体',()=>{
-      if (!selectedFont || project.tracks[2].lock) return false
+      if (!selectedFont || group.some(locked)) return false
       if (group.some(c=>c.font!==selectedFont)) edit(()=>{
         for (const clip of group) clip.font = selectedFont
       })

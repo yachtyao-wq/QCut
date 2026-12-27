@@ -61,7 +61,7 @@ curl -sS -D - -o /dev/null -r 0-15 http://127.0.0.1:19372/assets/waves.mp4
 | 示例视频、封面和时间线缩略图 | `assets/` 与 `app.js` 中的 `sample`、`initSample` |
 | 本地服务、离线打包 | `server.py`、`build.py`、`package_runtime.py` |
 
-页面按顺序加载 `vendor/icons.js`、`vendor/mp4-muxer.js`、`vendor/webm-muxer.js`、`app.js`、`vendor/clip-reader.js`、`formats.js`、`export.js`、`waveforms.js`、`library.js`、`selection.js`、`captions.js`、`fonts.js`、`recordings.js`、`live.js` 和 `projects.js`。这些脚本共享全局作用域。调整加载顺序或改成模块时，检查导出脚本能否访问 `project`、`source`、`compose`、`Mp4Muxer`、`WebMMuxer` 和 `ClipReader`。
+页面按顺序加载 `vendor/icons.js`、`vendor/mp4-muxer.js`、`vendor/webm-muxer.js`、`app.js`、`vendor/clip-reader.js`、`formats.js`、`export.js`、`waveforms.js`、`library.js`、`selection.js`、`captions.js`、`fonts.js`、`recordings.js`、`live.js`、`transitions.js`、`studio.js`、`picture.js` 和 `projects.js`。这些脚本共享全局作用域。调整加载顺序或改成模块时，检查导出脚本能否访问 `project`、`source`、`compose`、`Mp4Muxer`、`WebMMuxer` 和 `ClipReader`。
 
 ## 3. 时间线与编辑状态
 
@@ -80,6 +80,15 @@ curl -sS -D - -o /dev/null -r 0-15 http://127.0.0.1:19372/assets/waves.mp4
 - `active(t)` 按轨道顺序返回可见片段，`compose()` 同时服务于预览与导出。修改画面效果时，优先改共享合成逻辑。
 - 普通编辑用 `edit(fn)` 统一处理暂停、快照、重绘和保存。拖动与滑块编辑应当一次手势只生成一个撤销点。撤销栈最多保留 80 个快照，刷新后清空。
 - 新增片段字段时，同步检查 `clip()` 的默认值、旧草稿在 `openProject()` 中的兼容处理、属性面板、重置按钮和导出结果。
+
+### 多轨、区间与画面工具
+
+- `studio.js` 管理轨道布局、标记、区间、回看、分组和工程内剪贴板。0 至 4 保留原始映射，新增轨道的 `kind` 为 video、audio 或 text。使用 `trackKind`、`trackIds`、`layerOrder` 判断类型和合成顺序。轨道总数上限 128。新版可读旧工程，使用扩展轨道的工程请用新版打开。
+- `range` 记录入点和出点，`marks` 保存时间及名称。片段的 `group` 标识组合，`take` 是本地生成的场次标识，不包含录制地址或服务凭据。粘贴时重新映射组合及选中片段间的转场关系。
+- `renderVideo` 接收可选的 `range: [from, to]`。输入帧按原时间线采样，编码时间戳从零开始。离线混音按选区长度分配缓冲，在原始时间处采样淡入淡出增益。长片完整导出仍受内存和浏览器编码能力限制。
+- 时间线上超过 250 个片段时，`drawClips` 挂载可见区及左右缓冲区，保留主选片段。波形和缩略图共享 `mountedClips`。转场索引仍覆盖全部片段，导出独立维护按时间前进的可见片段列表。
+- `picture.js` 管理预览尺寸、画面手柄、自由裁剪、定格和截图。`crop` 是归一化的原片坐标数组，依次表示左、上、宽、高。定格按原素材帧创建 PNG 并沿用片段变换，截图按工程尺寸调用合成器。预览降采样不生成代理文件，原片解码仍由浏览器完成。
+- 构建后运行 `node tests/studio.cjs`。需要 Chrome、Playwright 和支持 H.264/AAC 的 FFmpeg。测试覆盖多轨工程回读、选区循环、剪贴板、裁剪、定格、72 分钟位置的区间音画回读和两小时模拟时间线。运行 `node tests/editor.cjs` 可模拟录制中的分段、回看和场次边界。
 
 ### 素材与时间线多选
 
@@ -105,7 +114,7 @@ curl -sS -D - -o /dev/null -r 0-15 http://127.0.0.1:19372/assets/waves.mp4
 
 ### 转场与轨道焦点
 
-- `transitions.js` 管理九种转场和接缝面板。右侧片段的 `transition` 保存前一片段 ID、效果类型和秒数。仅对同轨相接的原片段生效。切分片段时保留两侧已有转场，复制不继承转场。`decodeProject()` 重新映射片段 ID 并校验类型和时长。
+- `transitions.js` 管理九种转场和接缝面板。右侧片段的 `transition` 保存前一片段 ID、效果类型和秒数。仅对同轨相接的原片段生效。切分片段时保留两侧已有转场，单片段复制不继承转场。`decodeProject()` 重新映射片段 ID 并校验类型和时长。
 - `transitions.markers()` 在时间线更新时重建接缝索引。每个转场最长 3 秒且不超过较短片段，接缝两侧各使用一半。预览和导出共用 `compose()`，跨边界使用单独的静音首尾帧，不改动主播放器、音频混合或总时长。导出使用输出帧时间，不依赖编辑器播放头。
 - 转场面板按播放指针选择焦点轨道上最近的接缝，白框标出当前接缝。播放提前 2 秒准备边界帧，`mediaTime()` 将文件定位限制在浏览器可播放的范围内。同一个边界帧只定位一次。若边界帧仍未就绪，音画同步等待，超过 4 秒会暂停并提示检查素材。
 - 播放指针和时间码在合成前读取媒体时钟。运行 `node tests/cut-playback.cjs` 可用本机 FFmpeg 和 Chrome 检查 72 分钟以上时间线的接缝选择、延迟解码、单帧异常恢复和逐帧放大时的自动滚动。
@@ -178,7 +187,7 @@ curl -sS -D - -o /dev/null -r 0-15 http://127.0.0.1:19372/assets/waves.mp4
 
 ### 分离原声
 
-`separateAudio()` 先检测音轨，再在对应时间寻找可用的 A1 或 A2。原片段标记 `detached`，预览和混音都不再按视频片段的音量重复播放原声。新片段标记 `audioOnly`，共享原素材 ID，保留起点、源偏移、时长、倍速和音量。若原轨静音或隐藏，新片段初始音量为 0。分离只记一次撤销，之后两段可独立编辑。A2 有片段时才显示。
+`separateAudio()` 先检测音轨，再在对应时间按顺序寻找可用的音轨。原片段标记 `detached`，预览和混音都不再按视频片段的音量重复播放原声。新片段标记 `audioOnly`，共享原素材 ID，保留起点、源偏移、时长、倍速和音量。若原轨静音或隐藏，新片段初始音量为 0。分离只记一次撤销，之后两段可独立编辑。A2 在添加片段或手动添加音轨后显示。
 
 **排查草稿丢失时先核对浏览器用户资料和访问地址。** 本地文件、开发服务器、不同域名或端口的存储可能相互隔离。不要清除正在使用的站点数据。导入大文件建议使用普通窗口，测试删除和迁移时使用独立的测试用户资料。
 

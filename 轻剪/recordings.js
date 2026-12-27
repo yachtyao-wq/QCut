@@ -133,7 +133,7 @@ const recordings = (() => {
   }
   function start() {
     if (!window.MediaSource) return
-    for (const track of [0,1]) {
+    for (const track of trackIds('video')) {
       if (project.tracks[track].hidden) continue
       for (const clips of groups(laneClips(track).filter(c=>end(c)>now))) register(clips)
     }

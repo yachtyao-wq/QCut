@@ -58,7 +58,7 @@ const assetSelection = (() => {
     const items = targets()
     if (!items.length) return
     if (project.tracks[track].lock) return toast('请先解锁目标轨道')
-    if (track===2 || (track>=3 && items.some(m=>m.kind!=='audio'))) return toast('请选择合适的音视频轨道')
+    if (isText(track) || (isAudio(track) && items.some(m=>m.kind!=='audio'))) return toast('请选择合适的音视频轨道')
     const total = items.reduce((n,m)=>n+m.len,0)
     const start = freeStart(track,at,total)
     let t = start
@@ -119,7 +119,7 @@ const assetSelection = (() => {
       <div class="row"><strong id="assetNumber"></strong><div class="spacer"></div><button id="removeAssets" class="danger">移除</button></div>
       <div class="row"><select aria-label="目标轨道" id="assetTrack">${tab===1 ?
         '<option value="3">A1 音轨</option><option value="4">A2 音轨</option>' :
-        '<option value="0">V1 主轨</option><option value="1">V2 叠加轨</option>'}</select>
+        '<option value="0">V1 主轨</option><option value="1">V2 叠加轨</option>'}${trackIds(tab===1?'audio':'video').filter(i=>i>=5).map(i=>'<option value="'+i+'">'+trackName(i)+'</option>').join('')}</select>
         <button class="primary" id="addAssets">添加到时间线</button></div>
     </div>`)
     $('#pickAssets').onclick = () => {

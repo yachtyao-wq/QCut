@@ -27,7 +27,7 @@ const clipSelection = (() => {
   }
   function pick(c,e) {
     const primary = current()
-    if (primary && ((primary.track===2)!==(c.track===2) || locked(primary))) single(null)
+    if (primary && (isText(primary.track)!==isText(c.track) || locked(primary))) single(null)
     const list = laneClips(c.track)
     const from = list.findIndex(item=>item.id===anchor)
     const additive = e.metaKey || e.ctrlKey
@@ -55,7 +55,7 @@ const clipSelection = (() => {
   }
   function all(track) {
     if (track!=null && project.tracks[track].lock) return toast('请先解锁轨道')
-    const list = track==null ? project.clips.filter(c=>c.track!==2 && !locked(c)) : laneClips(track)
+    const list = track==null ? project.clips.filter(c=>!isText(c.track) && !locked(c)) : laneClips(track)
     if (!list.length) return toast('没有可选的片段')
     ids = new Set(list.map(c=>c.id))
     if (!ids.has(selected)) selected = (list.find(c=>c.start<=now && now<end(c)) || list[0]).id
@@ -120,7 +120,7 @@ const clipSelection = (() => {
           return !el.hidden && v.clientY>=r.top && v.clientY<=r.bottom
         })
         const index = lane ? +lane.dataset.track : track
-        if (index!==2 && !project.tracks[index].lock && (index>=3)===(track>=3)) to=index
+        if (!project.tracks[index].lock && trackKind(index)===trackKind(track)) to=index
       }
       const desired = Math.max(-first,round(snap(origin+dx/pixels,ids,primary.len)-origin))
       const right = resolve(desired,to,1)
@@ -133,14 +133,14 @@ const clipSelection = (() => {
       for (const m of members) {
         m.c.start = round(m.start+shift)
         m.c.track = sameLane ? to : m.track
-        positionClip(m.el,m.c)
+        if (m.el) positionClip(m.el,m.c)
       }
       filmstrips()
       waveforms.refresh()
       sync()
     },()=>{
       if (!moved) {
-        single(primary)
+        if (!primary.group) single(primary)
         selected = primary.id
         refresh()
         seek(clamp(tAt(e.clientX),primary.start,end(primary)-.001))
@@ -163,13 +163,13 @@ const clipSelection = (() => {
     const tracks = new Set(clips.map(c=>c.track))
     edit(()=>{
       for (const track of tracks) {
-        if (!forceRipple && (track===2 || !project.rippleDelete)) continue
+        if (!forceRipple && (isText(track) || !project.rippleDelete)) continue
         // Close each deleted run against the previous survivor. Unrelated gaps
         // farther downstream retain their original duration.
         let tail = 0, shift = 0, gap = false
         for (const c of laneClips(track)) {
           if (ids.has(c.id)) {
-            if (track===2) shift += c.len
+            if (isText(track)) shift += c.len
             else gap = true
             continue
           }

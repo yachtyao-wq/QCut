@@ -131,6 +131,7 @@ window.addEventListener('beforeunload', e => {
   }
 })
 function releaseProject() {
+  studio.clear()
   transitions.clear()
   waveforms.clear()
   framePreviews.clear()
@@ -158,7 +159,7 @@ function readCaptionPosition(position, clips) {
   // Older projects have no edit order. Use an adjusted position only if unambiguous.
   if (position === undefined) {
     for (const c of clips) {
-      if (c.track !== 2 || (c.x === defaultCaptionPosition.x && c.y === defaultCaptionPosition.y)) continue
+      if (c.mid !== null || (c.x === defaultCaptionPosition.x && c.y === defaultCaptionPosition.y)) continue
       if (position && (position.x !== c.x || position.y !== c.y)) return { ...defaultCaptionPosition }
       position = c
     }
@@ -182,7 +183,7 @@ async function openProject(p, link = null, supplied = new Map()) {
   while (p.tracks.length < 5) p.tracks.push({})
   for (const c of p.clips) {
     fitFades(c)
-    if (c.track === 2) c.font = captionFonts.normalize(c.font)
+    if (c.mid === null) c.font = captionFonts.normalize(c.font)
   }
   normalizeFormat(p)
   p.captionPosition = readCaptionPosition(p.captionPosition, p.clips)
@@ -265,7 +266,7 @@ function drawHistory() {
       '　·　' + p.ratio + '　·　' + p.assetIds.length + ' 个素材</small></span><time>' + displayTime(p.updated) +
       '</time>' + icon('chevron-right') + '</button><button class="danger" title="删除本机草稿">' + icon('trash-2') + '</button>'
     list.append(row)
-    const id = p.clips.find(c => c.track < 2 && !c.audioOnly)?.mid || p.assetIds[0]
+    const id = p.clips.find(c => trackKind(c.track,p)==='video' && !c.audioOnly)?.mid || p.assetIds[0]
     const cover = row.querySelector('.cover')
     if (p.demo && sample.some(s=>s[0]===id)) cover.style.backgroundImage = 'url("' + assetURL(id+'.jpg') + '")'
     else if (id) request(store('media').get(id)).then(m => {
@@ -581,7 +582,7 @@ function decodeProject(data) {
   const invalid = () => { throw Error('工程文件格式无效或版本不兼容') }
   if (format !== 'qingjian' || version !== 1 || !p || typeof p.name !== 'string' ||
       !validRatio(p.ratio) || !Array.isArray(p.tracks) ||
-      p.tracks.length !== 5 || !Array.isArray(assets) || !Array.isArray(p.clips) ||
+      p.tracks.length < 5 || p.tracks.length > 128 || !Array.isArray(assets) || !Array.isArray(p.clips) ||
       p.clips.length > 50000 || !Number.isFinite(p.pos)) invalid()
   const ids = new Map()
   for (const a of assets) {
@@ -606,12 +607,20 @@ function decodeProject(data) {
   if (p.size != null && !validSize(p.size, p.ratio)) invalid()
   Object.assign(draft, { ratio: p.ratio, fps: p.fps, size: p.size, autoMatch: p.autoMatch })
   normalizeFormat(draft)
-  draft.tracks = p.tracks.map(t => ({hidden:!!t.hidden, mute:!!t.mute, lock:!!t.lock}))
+  draft.tracks = p.tracks.map((t,i)=>{
+    if (!t || (i>=5 && !['text','video','audio'].includes(t.kind))) invalid()
+    return {hidden:!!t.hidden, mute:!!t.mute, lock:!!t.lock,kind:trackKind(i,p),pinned:!!t.pinned}
+  })
+  draft.marks = Array.isArray(p.marks) ? p.marks.filter(m=>m && Number.isFinite(m.time) && m.time>=0 &&
+    typeof m.name==='string').map(m=>({time:m.time,name:m.name.slice(0,80)})) : []
+  draft.range = {}
+  for (const k of ['in','out']) if (Number.isFinite(p.range?.[k]) && p.range[k]>=0) draft.range[k]=p.range[k]
+  if (['auto','full','half','quarter'].includes(p.preview)) draft.preview=p.preview
   draft.clips = p.clips.map(c => {
-    if (!Number.isInteger(c.track) || c.track < 0 || c.track > 4) invalid()
+    if (!Number.isInteger(c.track) || c.track < 0 || c.track >= draft.tracks.length) invalid()
     const kind = ids.get(c.mid)?.sample ? 'video' : ids.get(c.mid)?.kind
-    if (c.track === 2 ? c.mid !== null || typeof c.text !== 'string' : !kind) invalid()
-    if (c.track >= 3 && !c.audioOnly && kind !== 'audio') invalid()
+    if (isText(c.track,draft) ? c.mid !== null || typeof c.text !== 'string' : !kind) invalid()
+    if (isAudio(c.track,draft) && !c.audioOnly && kind !== 'audio') invalid()
     if ((c.audioOnly || c.detached) && (kind !== 'video' || c.audioOnly && c.detached)) invalid()
     const copy = clip(c.mid,c.track,0,0,'')
     for (const key of Object.keys(copy)) {
@@ -625,12 +634,17 @@ function decodeProject(data) {
         copy.volume < 0 || copy.volume > 100 || !Number.isInteger(copy.filter) || !filters[copy.filter]) invalid()
     if (['contain','cover','blur'].includes(c.fit)) copy.fit = c.fit
     if (['source-over','screen','multiply','overlay','lighten'].includes(c.blend)) copy.blend = c.blend
-    if (c.track === 2) {
+    if (c.mid === null) {
       copy.text = c.text.slice(0,500)
       copy.font = captionFonts.normalize(c.font)
       if (typeof c.color === 'string' && /^#[0-9a-f]{6}$/i.test(c.color)) copy.color = c.color
     }
+    if (typeof c.group==='string' && /^[a-z0-9]{1,32}$/.test(c.group)) copy.group=c.group
+    if (Array.isArray(c.crop) && c.crop.length===4 && c.crop.every(n=>Number.isFinite(n) && n>=0 && n<=1)
+      && c.crop[2]>=.01 && c.crop[3]>=.01 && c.crop[0]+c.crop[2]<=1.000001 && c.crop[1]+c.crop[3]<=1.000001)
+      copy.crop=c.crop.slice()
     fitFades(copy)
+    if (typeof c.take==='string' && /^[a-z0-9]{1,32}$/.test(c.take)) copy.take=c.take
     if (c.audioOnly) copy.audioOnly = true
     if (c.detached) copy.detached = true
     return copy

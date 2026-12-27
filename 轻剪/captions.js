@@ -7,22 +7,22 @@ const captions = (() => {
     ['简约斜体', {italic:true,bold:false,shadow:false}],
   ]
   const base = {size:42,color:'#ffffff',bold:true,italic:false,shadow:true,bg:false,opacity:100}
-  const targets = () => current()?.track===2 ? clipSelection.targets() : []
-  const all = () => clipSelection.all(2)
+  const targets = () => isText(current()?.track) ? clipSelection.targets() : []
+  const all = () => clipSelection.all(captionTrack())
   function rememberPosition({x,y}) {
     project.captionPosition = {x,y}
   }
   function apply(index) {
     const group = targets()
     if (!group.length) return addText(index)
-    if (project.tracks[2].lock) return toast('请先解锁字幕轨道')
+    if (group.some(locked)) return toast('请先解锁字幕轨道')
     edit(()=>{
       for (const c of group) Object.assign(c,base,presets[index][1])
     })
   }
   function panel(container,library) {
-    const num = current()?.track===2 ? clipSelection.count : 0
-    const total = project.clips.filter(c=>c.track===2).length
+    const num = isText(current()?.track) ? clipSelection.count : 0
+    const total = project.clips.filter(c=>isText(c.track)).length
     const label = num ? '已选 ' + num + ' / ' + total + ' 条字幕' : '字幕样式'
     container.insertAdjacentHTML('beforeend',`<div class="captionPanel">
       <div class="captionSummary"><strong>${label}</strong><div class="spacer"></div>

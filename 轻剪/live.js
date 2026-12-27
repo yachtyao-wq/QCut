@@ -483,7 +483,7 @@ const liveCapture = (() => {
         project.segmentSeconds = seconds
         save()
       }
-      const s = state = {session,track,seconds,elapsed:0,next:0,count:0,stopping:false,notice:'',app,
+      const s = state = {session,take:uid(),track,seconds,elapsed:0,next:0,count:0,stopping:false,notice:'',app,
         directory,archived:0,files:new Map(),archiveError:'',historyEntry}
       dialog.close()
       refresh()
@@ -508,6 +508,7 @@ const liveCapture = (() => {
     const at = add ? appendTime(track) : null
     if (add) {
       const c = clip(m.id,track,at,m.len)
+      c.take = s.take
       project.clips.push(c)
       recordings.appended(c)
       // Undoing a prior edit must not remove subsequently received footage.
@@ -658,5 +659,5 @@ const liveCapture = (() => {
   window.addEventListener('pagehide',()=>{
     if (state) call('stop',{session:state.session},true).catch(()=>{})
   })
-  return { get active() { return !!state }, stop }
+  return { get active() { return !!state }, get track() {return state?.track}, get take() {return state?.take}, stop }
 })()

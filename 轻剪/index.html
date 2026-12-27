@@ -71,11 +71,11 @@
       <input hidden id="files" type="file" multiple accept="video/*,image/*,audio/*">
     </section>
     <section id="player">
-      <div class="playerTop"><b>播放器</b><div class="spacer"></div><button id="settings" title="工程设置">工程设置</button><button id="aspect" title="切换画幅"><i data-icon="ratio"></i><span>16:9</span><i data-icon="chevron-down"></i></button></div>
+      <div class="playerTop"><b>播放器</b><div class="spacer"></div><button id="previewQuality" title="预览清晰度，不影响导出">自动</button><button id="frameTools" title="画面变换、裁剪、定格与保存当前帧"><i data-icon="image"></i></button><button id="settings" title="工程设置">工程设置</button><button id="aspect" title="切换画幅"><i data-icon="ratio"></i><span>16:9</span><i data-icon="chevron-down"></i></button></div>
       <div id="stage">
         <canvas width="1280" height="720"></canvas>
         <button id="emptyPreview"><i data-icon="folder-plus"></i><span>选择素材开始剪辑</span></button>
-        <div id="captionLayer"><div id="captionHandle" title="拖动字幕调整位置" hidden></div></div>
+        <div id="captionLayer"><div id="pictureBox" hidden></div><div id="captionHandle" title="拖动字幕调整位置" hidden></div></div>
       </div>
       <div class="transport">
         <div class="time"><span id="current"></span><span class="slash">/</span><span id="total"></span></div>
@@ -104,6 +104,11 @@
       <button id="separate" title="分离音频"><i data-icon="audio-lines"></i><span>分离音频</span></button>
       <button id="addText" title="在播放头处添加字幕 (T)"><i data-icon="captions"></i>添加字幕</button>
       <div class="spacer"></div>
+      <button id="trackTools" title="添加和管理轨道"><i data-icon="plus"></i>轨道</button>
+      <button id="rangeTools" title="设置入点、出点及区间预览">区间</button>
+      <button id="markTools" title="时间标记 (M)">标记</button>
+      <button id="recentTools" title="回看及截取最近片段">回看</button>
+      <button id="clipTools" title="剪切、复制、粘贴与组合"><i data-icon="ellipsis"></i></button>
       <button id="rippleDelete" aria-pressed="false" title="删除后自动吸附到本轨前一片段末尾或轨道开头"><span class="switchTrack"></span>删除后吸附</button>
       <button id="snap" class="active" title="磁吸对齐"><i data-icon="magnet"></i></button>
       <i class="sep"></i>
@@ -123,7 +128,7 @@
         <div class="lane" data-track="0"></div>
         <div class="lane" data-track="3"></div>
         <div class="lane" data-track="4" hidden></div>
-        <div id="head"><div></div></div>
+        <div id="annotations"></div><div id="head"><div></div></div>
       </div></div>
     </div>
   </section>
@@ -155,6 +160,8 @@
 <script src="recordings.js"></script>
 <script src="live.js"></script>
 <script src="transitions.js"></script>
+<script src="studio.js"></script>
+<script src="picture.js"></script>
 <script src="projects.js"></script>
 </body>
 </html>

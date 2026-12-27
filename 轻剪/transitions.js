@@ -7,11 +7,11 @@ const transitions = (() => {
     ['wipe','横向擦除'], ['open','中间展开'], ['circle','圆形展开'],
   ])
   const valid = fx => fx && types.has(fx.type) && Number.isFinite(fx.seconds) && fx.seconds>0 && fx.seconds<=3
-  const visual = c => c && c.track<2 && ['image','video'].includes(source(c)?.kind)
+  const visual = c => c && isVideo(c.track) && ['image','video'].includes(source(c)?.kind)
   const joined = (a,b) => a.track===b.track && Math.abs(end(a)-b.start)<1e-6
   function cuts() {
     const pairs = []
-    for (const track of [0,1]) {
+    for (const track of trackIds('video')) {
       const lane = laneClips(track)
       for (let i=1;i<lane.length;i++) {
         const a = lane[i-1], b = lane[i]
@@ -27,24 +27,28 @@ const transitions = (() => {
     const ids = new Map(raw.map((c,i)=>[c.id,clips[i].id]))
     raw.forEach((c,i)=>{
       const fx = c.transition
-      if (clips[i].track<2 && valid(fx) && typeof fx.from==='string' && ids.has(fx.from))
+      if (clips[i].mid!==null && valid(fx) && typeof fx.from==='string' && ids.has(fx.from))
         clips[i].transition = {from:ids.get(fx.from),type:fx.type,seconds:fx.seconds}
     })
   }
 
   let edges = new WeakMap(), chosenId
-  function markers() {
-    edges = new WeakMap()
+  let indexed = []
+  function markers(scrolling=false) {
+    if (!scrolling) {
+      edges = new WeakMap()
+      indexed = cuts()
+    }
     for (const el of $$('.cutMarker')) el.remove()
-    for (const pair of cuts()) {
+    for (const pair of indexed) {
       const {a,b} = pair, fx = effect(pair)
-      if (fx) {
+      if (fx && !scrolling) {
         for (const c of [a,b]) {
           if (!edges.has(c)) edges.set(c,[])
           edges.get(c).push(pair)
         }
       }
-      if (!fx && tab!==4) continue
+      if ((!fx && tab!==4) || !inTimelineWindow(xAt(b.start))) continue
       const el = document.createElement('button')
       el.className = 'cutMarker'+(fx?' applied':'')
       el.dataset.cut = b.id
@@ -97,6 +101,7 @@ const transitions = (() => {
   function clear() {
     for (const item of cache.values()) dispose(item.el)
     cache.clear()
+    indexed=[]
     chosenId = undefined
     buffer = null
   }
@@ -210,12 +215,12 @@ const transitions = (() => {
     chosenId = pair?.b.id
     for (const el of $$('.cutMarker[aria-current]')) el.removeAttribute('aria-current')
     if (pair) $('.cutMarker[data-cut="'+CSS.escape(chosenId)+'"]')?.setAttribute('aria-current','true')
-    const covered = pair && pair.b.track===0 && active(pair.b.start).some(c=>c.track===1)
+    const covered = pair && active(pair.b.start).some(c=>isVideo(c.track) && c.track>pair.b.track)
     const fx = pair && effect(pair)
     const disabled = !pair || locked(pair.b)
     const max = pair ? limit(pair) : 3
     const secs = pair ? length(pair) : .6
-    const label = p=>'V'+(p.b.track+1)+' · '+timecode(p.b.start,true)+'　'+source(p.a).name+' → '+source(p.b).name
+    const label = p=>trackName(p.b.track)+' · '+timecode(p.b.start,true)+'　'+source(p.a).name+' → '+source(p.b).name
     lib.innerHTML = `<div class="transitionPanel">
       <label>片段接缝<select id="cutSelect" ${pair?'':'disabled'}>
         ${pairs.map((p,i)=>'<option value="'+i+'" '+(pair===p?'selected':'')+'>'+esc(label(p))+'</option>').join('') || '<option>暂无相邻片段</option>'}
@@ -223,7 +228,7 @@ const transitions = (() => {
       <div class="row cutTime"><label for="cutSeconds">时长</label>
         <input id="cutSeconds" type="range" min="${Math.min(.1,max)}" max="${max}" step="0.01" value="${secs}" ${disabled?'disabled':''}>
         <output>${+secs.toFixed(2)} 秒</output></div>
-      ${covered?'<div class="cutHint">此处有 V2 画面，可能遮住 V1 转场。可暂时隐藏 V2 查看。</div>':''}
+      ${covered?'<div class="cutHint">上层画面可能遮住此处转场，可暂时隐藏上层视频轨查看。</div>':''}
       <div class="cutTiles">${Array.from(types,([id,name])=>
         `<button data-effect="${id}" aria-pressed="${fx?.type===id}" ${disabled?'disabled':''}>
           <canvas width="200" height="112"></canvas><span>${name}</span></button>`).join('')}</div>
