@@ -36,6 +36,17 @@ function describeAssets(p) {
 function manifest(p) {
   return JSON.stringify({ format: 'qingjian', version: 1, project: p, assets:describeAssets(p) })
 }
+// A granted handle can still point at a moved or deleted file. Never recreate
+// the old path silently, or overwrite a file that later appears there.
+const missingLinks = new WeakSet()
+const missingNotice = new WeakSet()
+function fileFailure(link, error) {
+  if (error?.name === 'NotFoundError') missingLinks.add(link)
+  if (missingLinks.has(link)) return Error('找不到原工程文件或目录。'+
+    (liveCapture.active ? '录制结束后请点「另存工程」。' : '请点「另存工程」选择新位置。'))
+  if (error?.name === 'NotAllowedError') return Error('工程文件未授权，请点击「保存工程」重新授权')
+  return error
+}
 async function writeDisk(link, data, id) {
   if (await link.handle.queryPermission({ mode: 'readwrite' }) !== 'granted')
     throw Error('请点击「保存工程」重新授权')
@@ -73,24 +84,34 @@ function persist(writeFile = true) {
     local = transactionDone(tx).then(() => true, () => false)
   }
   let payload, failure
-  if (link && writeFile) {
+  if (link && writeFile && !missingLinks.has(link)) {
     try { payload = manifest(p) } catch (e) { failure = e }
   }
   writes = writes.then(async () => {
     const ok = await local
-    if (payload) {
-      try { await writeDisk(link, payload, p.id) } catch (e) { failure = e }
+    if (missingLinks.has(link)) {
+      failure = fileFailure(link)
+    } else if (payload) {
+      try { await writeDisk(link, payload, p.id) } catch (e) { failure = fileFailure(link,e) }
     }
     if (seq === revision && project === p) {
       const status = $('#saved')
-      status.textContent = failure ? (ok ? '草稿已存 · 文件未同步' : '保存失败') :
+      const missing = missingLinks.has(link)
+      const button = $('#saveFile')
+      button.querySelector('span').textContent = missing ? '另存工程' : '保存工程'
+      button.title = missing ? '原文件不可用，另存工程 (⌘/Ctrl S)' : '保存工程文件 (⌘/Ctrl S)'
+      status.textContent = missing ? (ok ? '草稿已存 · 请另存工程' : '未保存 · 请另存工程') :
+        failure ? (ok ? '草稿已存 · 文件未同步' : '保存失败') :
         !ok ? (payload ? '工程已写入 · 无本地草稿' : '本机草稿未保存') :
         link ? '已自动保存 · 工程文件' : '已自动保存 · 本机'
       status.title = failure?.message || projectLocation(link) || '历史项目保存在当前浏览器'
       if (mobileProjects && !ok && !payload && !status.classList.contains('failed'))
         toast('本机草稿未保存，请从项目菜单下载工程副本并保留原始素材')
       status.classList.toggle('failed', !!failure || !ok)
-      if (failure) toast(failure.message)
+      if (failure && (!missing || !missingNotice.has(link))) {
+        if (missing) missingNotice.add(link)
+        toast(failure.message)
+      }
     }
     return ok || (!!payload && !failure)
   })
@@ -150,7 +171,7 @@ async function openProject(p, link = null, supplied = new Map()) {
   for (const id of p.assetIds) {
     if (p.demo && sample.some(s => s[0] === id)) continue
     const m = supplied.get(id) || await cachedAsset(id,index.get(id),link?.folder)
-    if (!m) throw new DOMException('本机素材缺失，请从启动页打开工程文件夹以恢复素材。','NotFoundError')
+    if (!m) throw Object.assign(Error('本机素材缺失，请从启动页打开工程文件夹以恢复素材。'),{name:'MissingAssetError'})
     items.push(m)
   }
   delete p.mediaIndex
@@ -180,13 +201,18 @@ async function openProject(p, link = null, supplied = new Map()) {
   render()
   if (p.zoom) { zoom.value = p.zoom; timeline() }
   follow()
+  const granted = link && await link.handle.queryPermission({mode:'readwrite'}).catch(()=>'denied') === 'granted'
+  if (granted) {
+    try { await link.handle.getFile() }
+    catch (error) { if (error.name==='NotFoundError') missingLinks.add(link) }
+  }
   await persist(false)
-  if (link && await link.handle.queryPermission({mode:'readwrite'}).catch(()=>'denied') !== 'granted') {
+  if (link && !granted) {
     $('#saved').textContent = '仅本机 · 点击保存工程授权'
     toast('点击「保存工程」授权后可同步到原文件')
   }
 }
-async function navigate(fn) {
+async function navigate(fn, savingCopy = false) {
   if (liveCapture.active) return toast('正在录制，请先停止并等待末段导入后切换项目。')
   if (busy || importing || exporting) return toast('请等待当前操作完成')
   busy = true
@@ -195,11 +221,13 @@ async function navigate(fn) {
   try {
     if (project) {
       pause()
-      if (!await persist(!!saving || $('#saved').classList.contains('failed'))) throw Error('未能保存，请先将工程另存到本机')
+      if (!await persist(!!saving || $('#saved').classList.contains('failed')) && !savingCopy)
+        throw Error('未能保存，请先将工程另存到本机')
     }
     await fn()
   } catch (e) {
-    if (e.name !== 'AbortError') toast(e.message || '打开失败，请检查文件和本机空间')
+    if (e.name !== 'AbortError') toast(e.name==='NotFoundError' ? '找不到文件或目录，请重新选择工程位置或检查原始素材。' :
+      e.message || '打开失败，请检查文件和本机空间')
   } finally {
     busy = false
     document.body.classList.remove('switching')
@@ -464,7 +492,7 @@ $('#project').onclick = () => menu($('#project'), [
   ['folder-open', '打开工程文件', () => openDisk()],
   ['ratio', '工程设置', () => projectSettings()],
   ...(phoneEditor.enabled ? [['ratio','画幅 · '+project.ratio,()=>aspectMenu($('#project'))]] : []),
-  ['save', '保存工程', () => saveToDisk()],
+  ...(missingLinks.has(disk) ? [] : [['save', '保存工程', () => saveToDisk()]]),
   ['save', window.showDirectoryPicker ? '另存到新工程文件夹…' : '工程另存为…', () => saveToDisk(true)],
   ['download', '下载工程副本', () => saveToDisk(false,true)],
   ['pencil-line', '重命名', () => nameDialog(false)],
@@ -490,6 +518,7 @@ async function chooseDestination(name) {
 }
 async function saveToDisk(asNew = false, downloadOnly = false) {
   if (!project || importing || exporting) return toast('请等待当前操作完成')
+  if (missingLinks.has(disk)) asNew = true
   const p = project
   const name = projectFilename(p.name)
   try {
@@ -505,7 +534,7 @@ async function saveToDisk(asNew = false, downloadOnly = false) {
           const m = media.get(id)
           if (m.sample) continue
           toast('正在保存素材 · '+m.name)
-          if (m.local==='recording') {
+          if (m.local==='recording' || (!m.local && recordings.isSegment(m.file))) {
             await archiveSegment(await recordingDirectory(link.folder),m.file)
             copies.set(m,'recording')
           } else copies.set(m,(await copyImported(link.folder,m)).key)
@@ -514,7 +543,7 @@ async function saveToDisk(asNew = false, downloadOnly = false) {
         disk = link
         await persist()
         if (!$('#saved').classList.contains('failed')) toast('已保存到 '+projectLocation(link))
-      })
+      }, true)
     }
     if (downloadOnly || !window.showSaveFilePicker) {
       const a = document.createElement('a')
@@ -538,7 +567,10 @@ async function saveToDisk(asNew = false, downloadOnly = false) {
     await persist()
     if (!$('#saved').classList.contains('failed')) toast('已保存，后续编辑将自动写入 ' + link.handle.name)
   } catch (e) {
-    if (e.name === 'SecurityError') {
+    if (e.name==='NotFoundError' && disk && !asNew) {
+      missingLinks.add(disk)
+      await persist()
+    } else if (e.name === 'SecurityError') {
       toast('此页面无法直接写入，请从本机服务打开或下载工程副本')
     } else if (e.name !== 'AbortError') toast('工程文件保存失败，请检查文件权限或另存为')
   }
@@ -686,7 +718,7 @@ async function openDisk(byFolder = false) {
               await openProject(saved, prior)
               return
             } catch (e) {
-              if (e.name!=='NotFoundError') throw e
+              if (e.name!=='MissingAssetError') throw e
             }
           }
           // External edits: import a new copy. The older draft retains conflict protection.

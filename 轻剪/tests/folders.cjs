@@ -148,8 +148,40 @@ async function check() {
     await p.click('#openFile')
     await p.click('dialog .primary')
     await verify()
+    // Simulate an old, file-only project losing its disk file between segments.
+    await p.evaluate(async()=>{
+      await persist()
+      const folder = disk.folder
+      await folder.removeEntry(disk.handle.name)
+      delete disk.folder
+      for (const id of project.assetIds) {
+        const m = media.get(id)
+        if (m.local==='recording') delete m.local
+      }
+      await persist()
+    })
+    assert.match(await p.textContent('#toast'),/找不到原工程/)
+    assert.match(await p.textContent('#saved'),/草稿已存.*另存/)
+    await p.evaluate(async()=>{
+      toast('正常剪辑')
+      await persist()
+    })
+    assert.equal(await p.textContent('#toast'),'正常剪辑')
+    await p.click('#backHome')
+    await p.click('#recent .resume')
+    await ready()
+    assert.equal(await p.textContent('#saveFile span'),'另存工程')
+    await p.click('#saveFile')
+    await p.waitForFunction(()=>!busy && disk?.folder?.name==='测试工程 (3)' && !$('#saved').classList.contains('failed'))
+    const repaired = await p.evaluate(async()=>{
+      const saved = JSON.parse(await (await disk.handle.getFile()).text())
+      const files = await Promise.all(saved.assets.map(a=>projectAsset(disk.folder,a)))
+      return [saved.project.clips.length,files.every(Boolean),saved.assets.slice(-2).map(a=>a.local)]
+    })
+    assert.deepEqual(repaired,[7,true,['recording','recording']])
+    assert.equal(await p.textContent('#saveFile span'),'保存工程')
     assert.deepEqual(errors,[])
-    console.log('通过同名工程隔离、素材归档、录制尾段、同名素材、清除缓存后工程重开及设置恢复测试')
+    console.log('通过同名工程隔离、素材归档、录制尾段、同名素材、清除缓存后重开、失效路径另存及设置恢复测试')
   } finally { await b.close() }
 }
 check().catch(e=>{console.error(e);process.exitCode=1})

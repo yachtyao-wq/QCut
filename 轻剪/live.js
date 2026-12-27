@@ -295,7 +295,15 @@ const liveCapture = (() => {
         throw Error('当前本机录制服务不支持该时长。请关闭旧服务，从启动页重新下载并启动新版录制环境。')
       }
       if (!form.isConnected || !dialog.open || project !== app) return
-      const directory = await recordingDirectory(disk?.folder)
+      let directory = null
+      try {
+        directory = await recordingDirectory(disk?.folder)
+      } catch (error) {
+        if (error.name !== 'NotFoundError' || !disk) throw error
+        missingLinks.add(disk)
+        await persist()
+        throw Error('原工程目录已失效。请关闭此窗口，点「另存工程」选择新位置，再开始录制。')
+      }
       if (!form.isConnected || !dialog.open || project !== app) return
       issued = true
       const info = await call('start',{session,url,seconds,transcode})
@@ -386,7 +394,9 @@ const liveCapture = (() => {
         s.archived++
         refresh()
       } catch (e) {
-        s.archiveError = '工程文件夹写入失败，请从录制服务目录取回未同步的分段。'+e.message
+        s.archiveError = e.name==='NotFoundError'
+          ? '找不到录制素材目录。原件仍在本机录制目录，停止后请将工程另存到新文件夹。'
+          : '工程文件夹写入失败，请从录制服务目录取回未同步的分段。'+e.message
         s.directory = null
         toast(s.archiveError)
       }
