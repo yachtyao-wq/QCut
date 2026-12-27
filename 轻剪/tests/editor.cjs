@@ -76,6 +76,7 @@ async function check() {
     })
     await p.click('#liveOpen')
     await p.fill('#streamURL','rtmp://example.invalid/live/check')
+    assert.equal(await p.inputValue('#liveTarget'),'v1')
     assert.equal(await p.locator('#liveKey').count(),0)
     const cancel = p.waitForEvent('popup')
     await p.click('dialog .primary')
@@ -99,8 +100,53 @@ async function check() {
     await p.click('#liveStop')
     await p.waitForFunction(()=>!liveCapture.active)
     assert.deepEqual(await p.evaluate(()=>[project.assetIds.length,project.clips.length]),[3,4])
+    const main = await p.evaluate(()=>laneClips(0))
+    assert.equal(main.length,4)
+    const start = async target=>{
+      closed = false
+      countReady = 1
+      await p.click('#liveOpen')
+      await p.fill('#streamURL','rtmp://example.invalid/live/check')
+      await p.selectOption('#liveTarget',target)
+      await p.click('dialog .primary')
+      await p.waitForFunction(()=>liveCapture.active)
+    }
+    const stop = async ()=>{
+      await p.click('#liveStop')
+      await p.waitForFunction(()=>!liveCapture.active)
+    }
+    const received = n=>p.waitForFunction(n=>project.assetIds.length===n,n)
+    const v2 = ()=>p.evaluate(()=>laneClips(1).map(c=>c.start))
+    const len = await p.evaluate(()=>media.get(project.assetIds[0]).len)
+    await p.evaluate(()=>insert(media.get(project.assetIds[0]),1,2))
+    await start('v2')
+    await received(4)
+    await p.click('#liveOpen')
+    assert.match(await p.textContent('dialog'),/追加到 V2 末尾/)
+    await p.click('dialog .secondary')
+    assert.deepEqual(await v2(),[2,2+len])
+    await p.click('#undo')
+    assert.deepEqual(await v2(),[0])
+    countReady = 2
+    await received(5)
+    assert.deepEqual(await v2(),[0,len])
+    await p.click('#redo')
+    assert.deepEqual(await v2(),[2,2+len,2+len*2])
+    await p.evaluate(()=>edit(()=>{project.tracks[1].lock=true}))
+    countReady = 3
+    await received(6)
+    assert.equal((await v2()).length,3)
+    await p.evaluate(()=>edit(()=>{project.tracks[1].lock=false}))
+    countReady = 4
+    await stop()
+    assert.deepEqual(await v2(),[2,2+len,2+len*2,2+len*3])
+    await start('bin')
+    await received(8)
+    await stop()
+    assert.equal((await v2()).length,4)
+    assert.deepEqual(await p.evaluate(()=>laneClips(0)),main)
     assert.deepEqual(errors,[])
-    console.log('通过轨道抽帧、字幕批量样式、模拟录制与撤销测试')
+    console.log('通过轨道抽帧、字幕批量样式、录制到 V1、V2 或素材库、锁轨、尾段和撤销重做测试')
   } finally { await browser.close() }
 }
 check().catch(e=>{console.error(e);process.exitCode=1})

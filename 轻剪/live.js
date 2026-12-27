@@ -191,8 +191,10 @@ const liveCapture = (() => {
       lastFolder = lastNotice = ''
     }
     if (state) {
+      const target = state.track == null ? '已完成的分段只加入素材库。' :
+        '已完成的分段会追加到 V'+(state.track+1)+' 末尾。该轨道锁定时只加入素材库。'
       modal('拉流录制', `<div class="formatNote" id="liveSummary"></div>
-        <p>${state.append ? '已完成的分段会追加到 V1 末尾。V1 锁定时只加入素材库。' : '已完成的分段只加入素材库。'}
+        <p>${target}
         可关闭此窗口继续剪辑。导出时暂缓导入，录制会继续。</p>
         <p class="hint">保存位置<br>${esc(lastFolder)}</p>`,
         '停止录制', () => stop())
@@ -206,7 +208,7 @@ const liveCapture = (() => {
         placeholder="rtmp://服务器/应用/直播流" maxlength="4096"></label>
       <label>目标分段时长<select id="segmentSeconds">
         ${choices([...presets,['custom','自定义']],10)}</select></label>
-      <label>分段去向<select id="liveTarget"><option value="v1">素材库 + V1 末尾</option><option value="bin">仅加入素材库</option></select></label>
+      <label>分段去向<select id="liveTarget"><option value="v1">素材库 + V1 末尾</option><option value="v2">素材库 + V2 末尾</option><option value="bin">仅加入素材库</option></select></label>
       <label class="wide" id="customSegment" hidden>自定义分段时长（秒）
         <input id="customSeconds" type="number" min="1" max="${maxSegmentSeconds}" step="1" required
           inputmode="numeric" placeholder="输入 1 至 ${maxSegmentSeconds} 的整数，例如 90"></label>
@@ -249,7 +251,7 @@ const liveCapture = (() => {
     if (!/^rtmps?:\/\/[^/\s]+\/\S+$/i.test(url)) return fail('请填写完整的 RTMP 或 RTMPS 地址。')
     const app = project
     const session = Array.from(crypto.getRandomValues(new Uint8Array(16)), n=>n.toString(16).padStart(2,'0')).join('')
-    const append = $('#liveTarget').value === 'v1'
+    const track = {v1:0, v2:1, bin:null}[$('#liveTarget').value]
     const choice = $('#segmentSeconds').value
     const seconds = choice==='custom' ? $('#customSeconds').valueAsNumber : Number(choice)
     if (!validSegmentSeconds(seconds)) {
@@ -306,7 +308,7 @@ const liveCapture = (() => {
         project.segmentSeconds = seconds
         save()
       }
-      const s = state = {session,append,seconds,elapsed:0,next:0,count:0,stopping:false,notice:'',app,
+      const s = state = {session,track,seconds,elapsed:0,next:0,count:0,stopping:false,notice:'',app,
         directory,archived:0,files:new Map(),archiveError:''}
       dialog.close()
       refresh()
@@ -325,14 +327,16 @@ const liveCapture = (() => {
     if (initial) matchSource(m)
     media.set(m.id,m)
     project.assetIds.push(m.id)
-    const add = s.append && !project.tracks[0].lock
+    const {track} = s
+    const add = track != null && !project.tracks[track].lock
+    const at = add ? appendTime(track) : null
     if (add) {
-      const c = clip(m.id,0,appendTime(0),m.len)
+      const c = clip(m.id,track,at,m.len)
       project.clips.push(c)
       recordings.appended(c)
       // Undoing a prior edit must not remove subsequently received footage.
       for (const snapshot of [...historyBack,...historyNext]) {
-        const start = snapshot.clips.reduce((t,item)=>item.track === 0 ? Math.max(t,end(item)) : t,0)
+        const start = snapshot.clips.reduce((t,item)=>item.track === track ? Math.max(t,end(item)) : t,0)
         snapshot.clips.push({...c,start})
       }
       if (project.clips.length === 1) {
@@ -340,8 +344,8 @@ const liveCapture = (() => {
         propTab = 0
         fitScale()
       } else if (+zoom.value === 0 && duration() > fitDuration) fitScale()
-    } else if (s.append) {
-      s.notice = 'V1 已锁定，新分段只加入素材库。'
+    } else if (track != null) {
+      s.notice = 'V'+(track+1)+' 已锁定，新分段只加入素材库。'
     }
     if (initial) {
       for (const snapshot of [...historyBack,...historyNext]) {
@@ -359,7 +363,7 @@ const liveCapture = (() => {
       if (add) {
         timeline()
         buttons()
-        if (!playing && now >= appendTime(0)-m.len-1e-6) sync()
+        if (!playing && now >= at-1e-6) sync()
       }
     }
     save()
