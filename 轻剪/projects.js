@@ -131,6 +131,7 @@ window.addEventListener('beforeunload', e => {
   }
 })
 function releaseProject() {
+  transitions.clear()
   waveforms.clear()
   framePreviews.clear()
   clipSelection.single(null)
@@ -634,6 +635,7 @@ function decodeProject(data) {
     if (c.detached) copy.detached = true
     return copy
   })
+  transitions.restore(p.clips,draft.clips)
   draft.captionPosition = readCaptionPosition(p.captionPosition, draft.clips)
   return {draft, assets}
 }

@@ -537,6 +537,7 @@ const liveCapture = (() => {
         $('#lib .libTitle span').textContent = $('#lib .grid').childElementCount
       }
       if (add) {
+        if (tab===4) transitions.panel()
         timeline()
         buttons()
         if (!playing && now >= at-1e-6) sync()

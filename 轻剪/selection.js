@@ -22,7 +22,7 @@ const clipSelection = (() => {
     propTab = 0
     inspector()
     buttons()
-    if (tab===2 || tab===3) renderLibrary()
+    if (tab>=2) renderLibrary()
     for (const el of $$('.clip')) el.classList.toggle('selected',ids.has(el.dataset.id))
   }
   function pick(c,e) {
@@ -129,6 +129,7 @@ const clipSelection = (() => {
       if (shift===lastShift && to===lastTrack) return
       lastShift = shift
       lastTrack = to
+      trackFocus.set(to)
       for (const m of members) {
         m.c.start = round(m.start+shift)
         m.c.track = sameLane ? to : m.track
@@ -147,6 +148,7 @@ const clipSelection = (() => {
         checkpoint(before)
         now = Math.min(now,duration())
         timeline()
+        if (tab===4) renderLibrary()
         inspector()
         buttons()
         sync()

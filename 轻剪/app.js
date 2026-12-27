@@ -313,6 +313,7 @@ function edit(fn) {
   save()
 }
 function buttons() {
+  trackFocus.refresh()
   const video = current()
   const multi = clipSelection.count > 1
   $('#separate').disabled = multi || !video || locked(video) || source(video)?.kind !== 'video' || !!video.detached
@@ -327,6 +328,7 @@ function buttons() {
 }
 function render() {
   clipSelection.syncSelection()
+  trackFocus.refresh()
   $('#name').textContent = project.name
   document.title = project.name + ' · 央视频轻剪'
   frameRate = exactFPS(project.fps)
@@ -419,7 +421,7 @@ function drawCaption(ctx, c, w, h) {
       height:Math.abs(t.b)*maxWidth+Math.abs(t.d)*height}
   }
 }
-function compose(target, clips, getElement) {
+function compose(target, clips, getElement, t = now, getEdge = transitions.still) {
   const ctx = target.getContext('2d')
   ctx.fillStyle = '#000'
   ctx.fillRect(0, 0, target.width, target.height)
@@ -436,10 +438,9 @@ function compose(target, clips, getElement) {
     ctx.rect(0,0,w,h)
     ctx.clip()
   }
-  for (const c of clips) {
-    const el = getElement(c)
+  function draw(ctx,c,el) {
     if (c.track !== 2 && (!el || el.tagName === 'AUDIO' || el.readyState < 2 || el.complete === false))
-      continue
+      return
     ctx.save()
     const pos = target===canvas && c.track===2 ? captionDrag.position(c) : c
     ctx.translate(w * (0.5 + pos.x / 100), h * (0.5 + pos.y / 100))
@@ -468,6 +469,12 @@ function compose(target, clips, getElement) {
       if (mw && mh) ctx.drawImage(el, (-mw * k) / 2, (-mh * k) / 2, mw * k, mh * k)
     }
     ctx.restore()
+  }
+  for (const c of clips) {
+    const fx = transitions.at(c,t)
+    if (!fx) draw(ctx,c,getElement(c))
+    else transitions.composite(ctx,w,h,fx,(context,item)=>
+      draw(context,item,item===c ? getElement(c) : getEdge(fx)))
   }
   ctx.restore()
   return captionBox
@@ -559,6 +566,7 @@ function paint(clips = active(now)) {
     const el = players.get(previewKey(c))
     if (!el || (!el.error && (el.seeking || el.readyState < 2 || el.complete === false))) return
   }
+  if (!transitions.ready(clips,now)) return
   const frame = frameIndex(now)
   const layers = clips.map(c => c.id).join('/')
   if (playing && frame === paintedFrame && layers === paintedLayers) return
@@ -714,7 +722,7 @@ function pause() {
   if (previewAudio?.state==='running') previewAudio.suspend().catch(()=>{})
   $('#play').innerHTML = icon('play')
 }
-function toggle() {
+function toggle(stopAt) {
   if (!duration()) return
   if (playing) {
     pause()
@@ -740,7 +748,10 @@ function toggle() {
         now = el.ended ? end(c) : clamp(t, now, end(c))
       }
     } else now = Math.min(now + delta, previewDuration())
-    if (now >= previewDuration()) pause()
+    if (Number.isFinite(stopAt) && now>=stopAt) {
+      now = stopAt
+      pause()
+    } else if (now >= previewDuration()) pause()
     sync()
     follow()
     if (playing) raf = requestAnimationFrame(tick)
@@ -780,6 +791,7 @@ function nudgeClip(direction) {
   checkpoint()
   c.start = start
   now = clamp(inside ? shiftFrame(now, direction) : now, 0, duration())
+  if (tab===4) renderLibrary()
   timeline()
   buttons()
   sync()
@@ -817,6 +829,7 @@ const libTabs = [
   ['music-2', '音频'],
   ['type', '字幕'],
   ['blend', '滤镜'],
+  ['between-vertical-start', '转场'],
 ]
 function renderLibrary() {
   $('#libNav').innerHTML = libTabs
@@ -827,6 +840,7 @@ function renderLibrary() {
       (b.onclick = () => {
         if (tab!==i) assetSelection.clear()
         tab = i
+        transitions.markers()
         lib.scrollTop = 0
         renderLibrary()
       }),
@@ -838,6 +852,7 @@ function renderLibrary() {
     captions.panel(lib,true)
     return
   }
+  if (tab === 4) return transitions.panel()
   if (tab === 3) {
     const c = current(),
       m = source(c)
@@ -1091,7 +1106,9 @@ $('#addText').onclick = () => addText()
 $('#copy').onclick = () => {
   const c = current()
   if (!c || locked(c)) return
-  addClip({ ...c, id: uid(), start: freeStart(c.track, end(c), c.len) })
+  const copy = { ...c, id: uid(), start: freeStart(c.track, end(c), c.len) }
+  delete copy.transition
+  addClip(copy)
 }
 $('#delete').onclick = () => clipSelection.remove()
 $('#rippleDelete').onclick = () => {
@@ -1119,6 +1136,10 @@ $('#split').onclick = () => {
         len: round(end(c) - t),
         offset: round(c.offset + (t - c.start) * c.speed),
       }
+    delete other.transition
+    for (const next of project.clips) {
+      if (next.transition?.from===c.id) next.transition.from = other.id
+    }
     c.len = round(t - c.start)
     // Only the outer boundaries get a fade. Do not fade twice at the cut.
     c.fadeOut = other.fadeIn = 0
@@ -1352,6 +1373,7 @@ function inspector() {
       if (key === 'speed') {
         setSpeed(c, value)
         $('#length').textContent = c.len
+        if (tab===4) renderLibrary()
         timeline()
       } else for (const item of groupTargets) item[key] = value
       if (text && (key === 'x' || key === 'y')) captions.rememberPosition(c)
@@ -1589,6 +1611,43 @@ function filmstrips() {
   }
   framePreviews.schedule()
 }
+// Focus belongs to the timeline UI, independent of the selected clip group.
+const trackFocus = (() => {
+  let index = null, lastClip = null, lastTrack, owner
+  function highlight() {
+    for (const row of $$('#tracks .lane, #headers .trackHead')) {
+      const active = +(row.dataset.track ?? row.dataset.lane) === index
+      row.classList.toggle('trackFocused',active)
+      if (active) row.setAttribute('aria-current','true')
+      else row.removeAttribute('aria-current')
+    }
+  }
+  function set(value) {
+    if (index===value) return
+    index = value
+    highlight()
+  }
+  function refresh() {
+    if (!project) return
+    const c = current()
+    if (owner!==project || (c && (c!==lastClip || c.track!==lastTrack)))
+      index = c?.track ?? null
+    owner = project
+    lastClip = c
+    lastTrack = c?.track
+    if (index===4 && !project.clips.some(item=>item.track===4)) index = null
+    highlight()
+  }
+  function focus(e) {
+    const row = e.target.closest('.lane, .trackHead')
+    if (!row) return
+    set(+(row.dataset.track ?? row.dataset.lane))
+    if (tab===4 && row.classList.contains('trackHead')) transitions.panel()
+  }
+  for (const name of ['pointerdown','focusin','drop'])
+    $('#tracks').addEventListener(name,focus,true)
+  return {get index(){return index},set,refresh}
+})()
 function positionClip(el, c) {
   const lane = $('.lane[data-track="' + c.track + '"]')
   if (el.parentElement !== lane) lane.append(el)
@@ -1627,6 +1686,8 @@ function drawClips() {
     drawFades(el,c)
   }
   for (const unused of prior.values()) unused.remove()
+  transitions.markers()
+  trackFocus.refresh()
   filmstrips()
   waveforms.refresh()
   pointer()
@@ -1664,6 +1725,8 @@ function timeline() {
     const h = document.createElement('div'),
       tr = project.tracks[i]
     h.className = 'trackHead'
+    h.dataset.lane = i
+    h.tabIndex = 0
     const btn = (key, on, off, title) =>
       `<button title="${title}" data-tr="${key}" class="${tr[key] ? 'active' : ''}">${icon(tr[key] ? on : off)}</button>`
     h.innerHTML =
@@ -1672,6 +1735,7 @@ function timeline() {
       btn('lock', 'lock-keyhole', 'lock-keyhole-open', '锁定 / 解锁') +
       btn('hidden', 'eye-off', 'eye', '隐藏 / 显示') +
       (i !== 2 ? btn('mute', 'volume-x', 'volume-2', '轨道静音') : '')
+    h.setAttribute('aria-label',['V1','V2','字幕','A1','A2'][i]+' 轨道')
     h.querySelectorAll('button').forEach(
       (b) =>
         (b.onclick = () =>
@@ -1781,6 +1845,7 @@ for (const lane of $$('.lane')) {
   }
 }
 strip.oncontextmenu = (e) => {
+  if (e.target.closest('.cutMarker')) { e.preventDefault(); return }
   const el = e.target.closest('.clip'),
     lane = e.target.closest('.lane')
   if (!lane) return
@@ -1818,7 +1883,7 @@ strip.oncontextmenu = (e) => {
   inspector()
   drawClips()
   buttons()
-  if (tab === 2 || tab === 3) renderLibrary()
+  if (tab >= 2) renderLibrary()
   const c = current()
   const multi = clipSelection.count>1
   menu(loc, [
@@ -1899,7 +1964,7 @@ strip.onpointerdown = (e) => {
   propTab = 0
   inspector()
   buttons()
-  if (tab === 2 || tab === 3) renderLibrary()
+  if (tab >= 2) renderLibrary()
   $$('.clip').forEach((el) => el.classList.toggle('selected', el === target))
   let changed = false
   drag(
@@ -1955,6 +2020,7 @@ strip.onpointerdown = (e) => {
         drawFades(target,c)
       }
       positionClip(target, c)
+      trackFocus.set(c.track)
       if (m?.kind === 'video') filmstrips()
       if (m?.kind === 'audio') waveforms.refresh()
       sync()
@@ -1963,6 +2029,7 @@ strip.onpointerdown = (e) => {
       if (changed) {
         checkpoint(before)
         if (trim) inspector()
+        if (tab===4) renderLibrary()
         now = Math.min(now, duration())
         timeline()
         buttons()
@@ -2019,12 +2086,12 @@ document.addEventListener('keydown', (e) => {
     e.target.blur()
     return
   }
-  if (['TEXTAREA', 'INPUT', 'SELECT'].includes(e.target.tagName) && e.target.type !== 'range') return
+  if (e.target.id==='cutSeconds' || (['TEXTAREA', 'INPUT', 'SELECT'].includes(e.target.tagName) && e.target.type !== 'range')) return
   const cmd = e.metaKey || e.ctrlKey,
     k = e.key.toLowerCase()
   if (cmd && k === 'a') {
     e.preventDefault()
-    const track = current()?.track ?? (tab===2 ? 2 : undefined)
+    const track = trackFocus.index ?? current()?.track ?? (tab===2 ? 2 : undefined)
     clipSelection.all(e.shiftKey ? undefined : track)
     return
   }

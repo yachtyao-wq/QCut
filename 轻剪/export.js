@@ -316,12 +316,11 @@ async function renderVideo(options, check, progress) {
     error: e => failure = e,
   })
   const elements = new Map()
-  async function frameFor(c, t) {
+  async function frameFor(c, t, k = playerKey(c)) {
     if (c.track === 2) return
     const m = source(c)
     if (!m) throw Error('部分素材丢失，请检查时间线。')
     if (m.kind === 'audio') return
-    const k = playerKey(c)
     if (!elements.has(k)) {
       const el = mediaElement(m)
       elements.set(k, el)
@@ -345,8 +344,15 @@ async function renderVideo(options, check, progress) {
       if (failure) throw failure
       const t = i / rate,
         clips = active(t)
-      await Promise.all(clips.map((c) => frameFor(c, t)))
-      compose(surface, clips, (c) => elements.get(playerKey(c)))
+      const frames = clips.map(c=>frameFor(c,t))
+      for (const c of clips) {
+        const fx = transitions.at(c,t)
+        if (fx && fx.type!=='black' && fx.type!=='white')
+          frames.push(frameFor(fx.other,fx.hold,'edge-'+playerKey(fx.other)))
+      }
+      await Promise.all(frames)
+      compose(surface, clips, c=>elements.get(playerKey(c)),t,
+        fx=>elements.get('edge-'+playerKey(fx.other)))
       const timestamp = Math.round(t * 1e6)
       const frame = new VideoFrame(surface, { timestamp, duration: Math.round((i+1) / rate * 1e6) - timestamp })
       encoder.encode(frame, { keyFrame: i % Math.round(2 * rate) === 0 })
