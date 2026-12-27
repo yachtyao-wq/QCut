@@ -1,11 +1,20 @@
-"""Build portable local recorder ZIPs. Inputs are pinned; no pip installation is needed."""
+"""Build native QCut recorder installers on macOS with Xcode CLT, NSIS and Pillow."""
 import hashlib
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tarfile
-from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+from zipfile import ZipFile, ZIP_STORED
+import plistlib
+import shutil
+import tempfile
+import xml.etree.ElementTree as ET
+from PIL import Image
+
+VERSION = '2.0.0'
+SRC = Path(__file__).resolve().parent / 'installer'
+
 
 ROOT = Path(__file__).resolve().parent
 CACHE = Path(sys.argv[1]) if len(sys.argv)>1 else ROOT / '.runtime-cache'
@@ -25,24 +34,6 @@ FF = {
     'x86_64':('9a/ba/3fec33193ac1ac28eb1a096d753955fa1db6cb09affc9eb935f3f6abbb2f','macosx_10_13_x86_64',
               'f9cbd6416cf0238f0e94167d91b3326b22d4588eeae1fd788c2e7cac9fc0c7c5'),
 }
-WIN_START = r'''@echo off
-setlocal
-chcp 65001 >nul
-cd /d "%~dp0"
-set "QJ_FFMPEG=%~dp0runtime\ffmpeg.exe"
-"%~dp0runtime\python.exe" -B -u -X utf8 "%~dp0service\server.py" --runtime
-if errorlevel 1 pause
-'''
-MAC_START = '''#!/bin/zsh
-set -eu
-cd "${0:A:h}"
-arch=x86_64
-if [[ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" == 1 ]]; then arch=aarch64; fi
-export QJ_FFMPEG="$PWD/runtime/$arch/ffmpeg"
-exec "$PWD/runtime/$arch/bin/python3.14" -Es -B -u service/server.py --runtime
-'''
-
-
 def digest(path):
     h = hashlib.sha256()
     with path.open('rb') as f:
@@ -60,76 +51,67 @@ def fetch(name, url, sha):
     return path
 
 
-def build(windows):
-    folder = 'QCut-Windows' if windows else 'QCut-macOS'
-    filename = 'qcut-windows-x64.zip' if windows else 'qcut-macos.zip'
+# Optional offline seed: only reuse the exact prior release's runtime and licenses.
+SEEDS = {
+    'qcut-macos.zip': '6c355e34178be380eacbbc79c11afb7ca3bcd656c85af4cc0a2eae6c82d25bb0',
+    'qcut-windows-x64.zip': 'fbae6918119d4f396efe8207a35b57041716fbe1fb8f1a1417eed8142bb38cb9',
+}
+
+
+def payload(root, windows):
+    def add(name, data, execute=False):
+        path = root / name
+        if not path.resolve().is_relative_to(root.resolve()):
+            raise ValueError(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data.encode() if isinstance(data, str) else data)
+        path.chmod(0o755 if execute else 0o644)
+    for name in ('server.py', 'recorder.py', 'pair.html'):
+        add('service/'+name, (ROOT/name).read_bytes())
+    seed = CACHE / ('qcut-windows-x64.zip' if windows else 'qcut-macos.zip')
+    if seed.is_file() and digest(seed) == SEEDS[seed.name]:
+        with ZipFile(seed) as z:
+            for entry in z.infolist():
+                name = entry.filename.partition('/')[2]
+                if name.startswith(('runtime/', 'licenses/')):
+                    add(name, z.read(entry), bool((entry.external_attr >> 16) & 0o111))
+        return
     paths = []
-    with ZipFile(DEST/(filename+'.tmp'),'w',ZIP_DEFLATED) as out:
-        def add(name,data,execute=False):
-            info = ZipInfo(folder+'/'+name)
-            info.create_system = 3
-            info.external_attr = (0o100755 if execute else 0o100644)<<16
-            out.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=5)
-        for name in ('server.py','recorder.py','pair.html','runtime_setup.py'):
-            add('service/'+name,(ROOT/name).read_bytes())
-        for label,action in [('Install','install'),('Uninstall','remove')]:
-            if windows:
-                script = WIN_START.replace('service\\server.py" --runtime','service\\runtime_setup.py" '+action)
-                add(label+'-QCut.cmd',script.replace('\n','\r\n'))
-            else:
-                script = MAC_START.replace('service/server.py --runtime','service/runtime_setup.py '+action)
-                add(label+'-QCut.command',script,True)
-        for name in ['GPL-2.0.txt','GPL-3.0.txt']:
-            add('licenses/'+name,(ROOT/'runtime-licenses'/name).read_bytes())
-        if windows:
-            start = 'Start-QCut.cmd'
-            add(start,WIN_START.replace('\n','\r\n'))
-            paths.append(WIN[0])
-            with ZipFile(fetch('win.zip',*WIN)) as z:
-                for name in z.namelist():
-                    if name=='python314._pth':
-                        add('runtime/'+name,'python314.zip\r\n.\r\n..\\service\r\n')
-                    elif name!='python.cat':
-                        add('runtime/'+name,z.read(name),name.endswith('.exe'))
-        else:
-            start = 'Start-QCut.command'
-            add(start,MAC_START,True)
-            for arch,sha in MAC.items():
-                url = ('https://releases.astral.sh/github/python-build-standalone/releases/download/20261215/'
-                       f'cpython-{PYTHON}%2B20261215-{arch}-apple-darwin-install_only_stripped.tar.gz')
-                paths.append(url)
-                with tarfile.open(fetch(arch+'.tar.gz',url,sha),'r:gz') as archive:
-                    for item in archive:
-                        name = item.name.removeprefix('python/')
-                        if not item.isfile() or '/site-packages/' in name or '/ensurepip/' in name:
-                            continue
-                        if name in ('bin/python3.14','lib/libpython3.14.dylib') or name.startswith('lib/python3.14/'):
-                            add('runtime/'+arch+'/'+name,archive.extractfile(item).read(),bool(item.mode&0o111))
-        for arch in (['windows'] if windows else MAC):
-            prefix,suffix,sha = FF[arch]
-            name = 'imageio_ffmpeg-0.8.2-py3-none-'+suffix+'.whl'
-            url = 'https://files.pythonhosted.org/packages/'+prefix+'/'+name
+    for name in ['GPL-2.0.txt','GPL-3.0.txt']:
+        add('licenses/'+name,(ROOT/'runtime-licenses'/name).read_bytes())
+    if windows:
+        paths.append(WIN[0])
+        with ZipFile(fetch('win.zip',*WIN)) as z:
+            for name in z.namelist():
+                if name=='python314._pth':
+                    add('runtime/'+name,'python314.zip\r\n.\r\n..\\service\r\n')
+                elif name!='python.cat':
+                    add('runtime/'+name,z.read(name),name.endswith('.exe'))
+    else:
+        for arch,sha in MAC.items():
+            url = ('https://releases.astral.sh/github/python-build-standalone/releases/download/20261215/'
+                   f'cpython-{PYTHON}%2B20261215-{arch}-apple-darwin-install_only_stripped.tar.gz')
             paths.append(url)
-            with ZipFile(fetch(name,url,sha)) as z:
-                binary, = [f for f in z.namelist() if f.startswith('imageio_ffmpeg/binaries/ffmpeg-')]
-                dest = 'runtime/ffmpeg.exe' if windows else 'runtime/'+arch+'/ffmpeg'
-                add(dest,z.read(binary),True)
-                paths.append(binary)
-                if arch in ('windows','aarch64'):
-                    add('licenses/imageio-ffmpeg-LICENSE',z.read('imageio_ffmpeg-0.8.2.dist-info/licenses/LICENSE'))
-        add('使用说明.txt',f'''央视频轻剪 · 本机拉流录制环境
-
-1. 将整个文件夹解压到本机固定位置，保留所有子目录。Mac 建议放在用户的「应用程序」目录。
-2. 首次双击 {start.replace('Start','Install')}，为当前用户注册 qcut-recorder 协议并启动服务。
-3. 返回网页，点击「开始录制」，按提示打开录制服务，核对网站来源后允许连接。
-4. 服务窗口请保持开启。停止录制并等末段导入后，可在服务窗口按 Ctrl+C 退出。
-5. 浏览器未能唤起时，双击 {start} 手动启动。移动目录后需再次运行安装脚本。
-
-本机服务仅监听 127.0.0.1:19372。程序没有开发者签名，请确认下载来源后再运行。
-双击 {start.replace('Start','Uninstall')} 移除自动唤起，再删除解压文件夹即可卸载。
-工程和用户目录 Movies/轻剪录制 中的录制原件将保留。
-''')
-        add('licenses/SOURCES.txt','''QCut portable recorder
+            with tarfile.open(fetch(arch+'.tar.gz',url,sha),'r:gz') as archive:
+                for item in archive:
+                    name = item.name.removeprefix('python/')
+                    if not item.isfile() or '/site-packages/' in name or '/ensurepip/' in name:
+                        continue
+                    if name in ('bin/python3.14','lib/libpython3.14.dylib') or name.startswith('lib/python3.14/'):
+                        add('runtime/'+arch+'/'+name,archive.extractfile(item).read(),bool(item.mode&0o111))
+    for arch in (['windows'] if windows else MAC):
+        prefix,suffix,sha = FF[arch]
+        name = 'imageio_ffmpeg-0.8.2-py3-none-'+suffix+'.whl'
+        url = 'https://files.pythonhosted.org/packages/'+prefix+'/'+name
+        paths.append(url)
+        with ZipFile(fetch(name,url,sha)) as z:
+            binary, = [f for f in z.namelist() if f.startswith('imageio_ffmpeg/binaries/ffmpeg-')]
+            dest = 'runtime/ffmpeg.exe' if windows else 'runtime/'+arch+'/ffmpeg'
+            add(dest,z.read(binary),True)
+            paths.append(binary)
+            if arch in ('windows','aarch64'):
+                add('licenses/imageio-ffmpeg-LICENSE',z.read('imageio_ffmpeg-0.8.2.dist-info/licenses/LICENSE'))
+    add('licenses/SOURCES.txt','''QCut recorder
 Python 3.14.11: https://www.python.org/downloads/release/python-31411/
 https://github.com/astral-sh/python-build-standalone/releases/tag/20261215
 FFmpeg (separate executable): https://ffmpeg.org/download.html
@@ -140,14 +122,111 @@ https://pypi.org/project/imageio-ffmpeg/0.8.2/
 Run the supplied ffmpeg with -version, -buildconf and -L for the exact configuration and license.
 Unmodified upstream executables. Python search path configured for the local service.
 '''+'\n'.join(paths)+'\n')
-    path = DEST / filename
-    os.replace(DEST/(filename+'.tmp'),path)
-    print(filename,path.stat().st_size,digest(path),flush=True)
-    return path
+
+
+def windows(tmp):
+    root = tmp/'payload'
+    payload(root, True)
+    Image.open(ROOT/'assets/yangshipin.png').convert('RGBA').save(
+        tmp/'QCut.ico', sizes=[(16,16), (32,32), (48,48)])
+    shutil.copy(SRC/'windows.nsi', tmp)
+    with (tmp/'remove-files.nsh').open('w') as out:
+        for path in sorted(root.rglob('*'), reverse=True):
+            rel = str(path.relative_to(root)).replace('/', chr(92))
+            if rel != r'runtime\python.exe':
+                print(('RMDir' if path.is_dir() else 'Delete')+' "$INSTDIR\\'+rel+'"', file=out)
+    subprocess.run(['makensis','-V2','-DVERSION='+VERSION,'windows.nsi'],cwd=tmp,check=True)
+    return tmp/'qcut-windows-x64.exe'
+
+
+def mac(tmp):
+    app = tmp/'root/Applications/QCut Recorder.app'
+    contents = app/'Contents'
+    data = contents/'Resources'
+    bin_dir = contents/'MacOS'
+    bin_dir.mkdir(parents=True)
+    payload(data, False)
+    logo = Image.open(ROOT/'assets/yangshipin.png').convert('RGBA')
+    logo.resize((1024,1024), Image.LANCZOS).save(data/'QCut.icns')
+    binary = bin_dir/'QCut Recorder'
+    subprocess.run(['clang','-arch','arm64','-arch','x86_64','-mmacosx-version-min=12.0',
+                    '-fobjc-arc','-O2','-framework','Cocoa',SRC/'Recorder.m','-o',binary],check=True)
+    bundle = 'cn.qcut.recorder.launcher'
+    info = dict(CFBundleIdentifier=bundle, CFBundleName='QCut Recorder', CFBundleIconFile='QCut.icns',
+                CFBundlePackageType='APPL', CFBundleExecutable=binary.name, LSUIElement=True,
+                LSMinimumSystemVersion='12.0', CFBundleShortVersionString=VERSION,
+                CFBundleVersion=VERSION, CFBundleInfoDictionaryVersion='6.0',
+                CFBundleURLTypes=[dict(CFBundleURLName=bundle, CFBundleURLSchemes=['qcut-recorder'],
+                                       CFBundleTypeRole='Viewer')])
+    (contents/'Info.plist').write_bytes(plistlib.dumps(info))
+    identity = os.getenv('QJ_APP_IDENTITY')
+    installer = os.getenv('QJ_INSTALLER_IDENTITY')
+    profile = os.getenv('QJ_NOTARY_PROFILE')
+    if any((identity,installer,profile)) and not all((identity,installer,profile)):
+        raise ValueError('正式发布需要应用签名、安装包签名和公证配置')
+    sign = ['codesign','--force','--sign',identity or '-']
+    if identity:
+        sign += ['--timestamp','--options','runtime']
+        for path in sorted((data/'runtime').rglob('*')):
+            if path.name in ('python3.14','ffmpeg') or path.suffix in ('.so','.dylib'):
+                if path.is_file():
+                    subprocess.run(sign+[path],check=True)
+    subprocess.run(sign+[app],check=True)
+    subprocess.run(['codesign','--verify','--deep','--strict',app],check=True)
+    scripts = tmp/'scripts'
+    scripts.mkdir()
+    for name in ('preinstall','postinstall'):
+        shutil.copy(SRC/name, scripts)
+        (scripts/name).chmod(0o755)
+    component = tmp/'components.plist'
+    component.write_bytes(plistlib.dumps([dict(RootRelativeBundlePath=str(app.relative_to(tmp/'root')),
+                BundleIsRelocatable=False, BundleIsVersionChecked=True, BundleOverwriteAction='upgrade',
+                BundleHasStrictIdentifier=True)]))
+    subprocess.run(['pkgbuild','--root','root','--component-plist',component,'--scripts',scripts,
+                    '--ownership','recommended','--install-location','/','--identifier','cn.qcut.recorder.pkg',
+                    '--version',VERSION,'recorder.pkg'],check=True,cwd=tmp)
+    subprocess.run(['productbuild','--synthesize','--package','recorder.pkg','distribution.xml'],cwd=tmp,check=True)
+    xml = ET.parse(tmp/'distribution.xml')
+    dist = xml.getroot()
+    dist.find('options').set('hostArchitectures','arm64,x86_64')
+    ET.SubElement(dist,'title').text='央视频轻剪录制服务'
+    ET.SubElement(dist,'domains',enable_anywhere='false',enable_currentUserHome='false',enable_localSystem='true')
+    os_version = ET.SubElement(ET.SubElement(dist,'volume-check'),'allowed-os-versions')
+    ET.SubElement(os_version,'os-version',min='12.0')
+    resources = tmp/'pages'
+    resources.mkdir()
+    for tag, text in [
+        ('welcome','安装 QCut Recorder 到“应用程序”，用于央视频轻剪本机拉流录制。包含 Python 和 FFmpeg。安装完成后会尝试为当前登录用户启动服务。\n\n升级前请停止录制，等待分段导入完成，再退出旧服务。不会删除工程和录制文件。'),
+        ('conclusion','请返回央视频轻剪，点击“开始录制”或“重试连接”，核对网站来源后允许连接。\n\n若菜单栏未显示“轻剪”，请在“应用程序”中打开 QCut Recorder。结束录制后可从“轻剪”菜单退出服务。')]:
+        (resources/(tag+'.txt')).write_text(text,encoding='utf-8-sig')
+        ET.SubElement(dist,tag,file=tag+'.txt', **{'mime-type':'text/plain'})
+    xml.write(tmp/'distribution.xml',encoding='utf-8',xml_declaration=True)
+    pkg = tmp/'qcut-macos.pkg'
+    subprocess.run(['productbuild','--distribution','distribution.xml','--package-path','.',
+                    '--resources',resources]+(['--sign',installer,'--timestamp'] if installer else [])+[pkg],
+                   cwd=tmp,check=True)
+    if profile:
+        subprocess.run(['xcrun','notarytool','submit',pkg,'--keychain-profile',profile,'--wait'],check=True)
+        subprocess.run(['xcrun','stapler','staple',pkg],check=True)
+        subprocess.run(['spctl','--assess','--type','install',pkg],check=True)
+    return pkg
 
 
 if __name__=='__main__':
     DEST.mkdir(exist_ok=True)
     CACHE.mkdir(parents=True,exist_ok=True)
-    files = [build(True),build(False)]
-    (DEST/'SHA256SUMS.txt').write_text(''.join(digest(f)+'  '+f.name+'\n' for f in files))
+    with tempfile.TemporaryDirectory(dir=DEST) as temp:
+        folder = Path(temp)
+        files = [windows(folder),mac(folder)]
+        # Bookmarked ZIP URLs return a single native installer, never a raw runtime.
+        for path in files.copy():
+            archive = path.with_suffix('.zip')
+            with ZipFile(archive,'w',ZIP_STORED) as z:
+                z.write(path,path.name)
+            files.append(archive)
+        manifest = folder/'SHA256SUMS.txt'
+        manifest.write_text(''.join(digest(f)+'  '+f.name+'\n' for f in files))
+        for path in files+[manifest]:
+            print(path.name, path.stat().st_size, digest(path), flush=True)
+            path.chmod(0o644)
+            path.replace(DEST/path.name)

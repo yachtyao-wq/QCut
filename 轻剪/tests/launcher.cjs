@@ -37,6 +37,9 @@ async function run() {
         json:{available,maxSegmentSeconds:3600,folder:'test',elapsed:1,count:0,closed}})
     })
     await p.goto(pathToFileURL(path.resolve(__dirname,'../央视频轻剪.html')).href)
+    const installers = ['downloads/qcut-windows-x64.exe', 'downloads/qcut-macos.pkg']
+    const links = selector=>p.locator(selector).evaluateAll(nodes=>nodes.map(a=>a.getAttribute('href')))
+    assert.deepEqual(await links('.runtimeLinks a[download]'),installers)
     await p.click('#demo')
     await p.waitForFunction(()=>project&&!busy)
     const click = ()=>p.click('dialog .primary')
@@ -65,7 +68,7 @@ async function run() {
     const missing=await launch()
     await p.waitForFunction(()=>!$('#runtimeHelp').hidden && !$('dialog .primary').disabled)
     assert(missing.isClosed())
-    assert.equal(await p.locator('#runtimeHelp a[download]').count(),2)
+    assert.deepEqual(await links('#runtimeHelp a[download]'),installers)
     assert.equal(await p.inputValue('#streamURL'),url)
     assert.equal(await p.inputValue('#segmentSeconds'),'60')
     assert.equal(requests.length,0)

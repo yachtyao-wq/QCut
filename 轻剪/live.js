@@ -22,13 +22,14 @@ const liveCapture = (() => {
     if (!desktop) return '<div id="runtimeHelp" class="runtimeHelp" hidden>手机端暂不支持本机拉流录制。请在电脑上打开央视频轻剪，安装 Windows 或 macOS 录制环境。</div>'
     const mac = /Mac/i.test(platform)
     const link = isMac=>isMac ?
-      '<a download href="downloads/qcut-macos.zip">下载 macOS 版</a>' :
-      '<a download href="downloads/qcut-windows-x64.zip">下载 Windows 版</a>'
+      '<a download href="downloads/qcut-macos.pkg">macOS · PKG</a>' :
+      '<a download href="downloads/qcut-windows-x64.exe">Windows · EXE</a>'
     return `<div id="runtimeHelp" class="runtimeHelp" hidden>
       <strong>安装或更新本机录制环境</strong>
       <div>${link(mac)}${link(!mac)}</div>
-      <p>完整解压到固定目录。Windows 双击 Install-QCut.cmd。Mac 建议放在用户的「应用程序」目录，双击 Install-QCut.command。安装后回到这里重试，直播地址和分段设置会保留。</p>
-      <p>已安装却未启动？请允许打开应用、弹窗和本机网络访问，或双击解压目录里的 Start-QCut 手动启动。</p>
+      <p>更新前请先退出旧服务。双击安装包，按向导安装，完成后回到这里重试。直播地址和分段设置会保留。</p>
+      <p>未启动时，从${mac?'「应用程序」':'开始菜单'}打开 QCut Recorder。请允许浏览器打开应用、弹窗和访问本机网络。</p>
+      <p>安装包尚无受信任的发布者签名，Mac 版未经 Apple 公证。若系统阻止安装，请勿关闭安全防护。</p>
     </div>`
   }
   // A read-only probe works with older portable services too. It never sends

@@ -1,0 +1,6 @@
+#!/bin/sh
+if [ "$3" = / ] && /usr/bin/pgrep -x "QCut Recorder" >/dev/null; then
+    echo "请先从菜单栏退出 QCut Recorder 再更新。"
+    exit 1
+fi
+exit 0

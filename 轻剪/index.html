@@ -27,18 +27,18 @@
         <p>首次拉流前安装一次，之后点「开始录制」即可唤起服务。普通剪辑和导出可直接使用。</p>
       </div>
       <div class="runtimeLinks">
-        <a href="downloads/qcut-windows-x64.zip" download><i data-icon="download"></i><span>Windows<small>64 位 · 49 MB</small></span></a>
-        <a href="downloads/qcut-macos.zip" download><i data-icon="download"></i><span>macOS<small>Apple 芯片 / Intel · 81 MB</small></span></a>
+        <a href="downloads/qcut-windows-x64.exe" download><i data-icon="download"></i><span>Windows<small>Windows 10+ · x64 · EXE</small></span></a>
+        <a href="downloads/qcut-macos.pkg" download><i data-icon="download"></i><span>macOS<small>12+ · Apple 芯片 / Intel · PKG</small></span></a>
       </div>
       <details>
         <summary>安装与启动说明</summary>
         <ol>
-          <li>将 ZIP 完整解压到固定目录，保留子文件夹。内含 Python 和 FFmpeg。</li>
-          <li>首次安装或移动目录后，Windows 双击 <b>Install-QCut.cmd</b>，Mac 建议放到用户的「应用程序」目录，双击 <b>Install-QCut.command</b>，注册本机启动方式。</li>
-          <li>点击「开始录制」，按提示打开应用，核对来源后允许连接。如未启动，请双击 Start-QCut 手动启动。请保持服务窗口开启。</li>
-          <li>停止录制并等尾段导入后，可在服务窗口按 Ctrl + C 退出。双击 Uninstall-QCut 可以移除自动唤起功能。</li>
+          <li>更新前请停止录制，等待分段导入完成并退出旧服务。安装包内含 Python 和 FFmpeg，无需另装。</li>
+          <li>Windows 双击 .exe 按提示安装，完成时勾选启动服务。Mac 双击 .pkg 跟随安装向导，安装后查看菜单栏的「轻剪」。</li>
+          <li>返回网页点「开始录制」，允许打开应用，核对网站来源后允许连接。未启动时从开始菜单或「应用程序」打开 QCut Recorder。</li>
+          <li>停止录制并等尾段导入后，Windows 可在服务窗口按 Ctrl + C，Mac 从菜单栏「轻剪」退出。卸载可用 Windows 设置或将 Mac 应用移到废纸篓。</li>
         </ol>
-        <p>仅运行来自可信来源的安装包。<a href="downloads/SHA256SUMS.txt" download>下载 SHA-256 校验值</a></p>
+        <p>当前安装包尚无受信任的发布者签名，Mac 版未经 Apple 公证。请核实来源，若系统阻止安装，请勿关闭安全防护。<a href="downloads/SHA256SUMS.txt" download>下载 SHA-256 校验值</a></p>
       </details>
     </section>
     <div class="row homeTitle"><h2>历史项目</h2><span id="count"></span><div class="spacer"></div><input id="search" type="search" placeholder="搜索项目名称" aria-label="搜索项目名称"></div>

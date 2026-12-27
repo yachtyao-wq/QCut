@@ -145,9 +145,21 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == '__main__':
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
+    installed = runtime_only and '--installed' in sys.argv
+    if installed:
+        if os.name == 'nt':
+            os.environ['QJ_FFMPEG'] = os.path.abspath('../runtime/ffmpeg.exe')
+        if (not os.path.isfile('pair.html') or not os.path.isfile(os.environ.get('QJ_FFMPEG', ''))
+                or not recorder.ffmpeg_ready()):
+            sys.exit('录制组件检查失败，请重新安装 QCut Recorder。')
+        if '--check-install' in sys.argv:
+            sys.exit(0)
     try:
         server = ThreadingHTTPServer((recorder.HOST, recorder.PORT), Handler)
     except OSError:
+        if installed:
+            print('端口 19372 已占用，请检查是否已有录制服务运行。', file=sys.stderr)
+            sys.exit(3)
         sys.exit('本机端口 19372 已占用。若已启动央视频轻剪，请使用原来的窗口。')
     print('央视频轻剪本机录制服务已启动，使用期间请保持此窗口打开。')
     if runtime_only:

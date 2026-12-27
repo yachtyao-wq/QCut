@@ -24,4 +24,4 @@
 
 ## 本机录制环境
 
-Windows 使用 [Python 嵌入式发行版](https://www.python.org/downloads/release/python-31411/)，macOS 使用 [python-build-standalone](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215)。两者均通过 [imageio-ffmpeg](https://pypi.org/project/imageio-ffmpeg/0.8.2/) 提供独立的 [FFmpeg](https://ffmpeg.org/download.html) 可执行文件。构建时校验下载文件，具体来源和许可文本见各压缩包中的 `licenses/`。
+Windows 使用 [Python 嵌入式发行版](https://www.python.org/downloads/release/python-31411/)，macOS 使用 [python-build-standalone](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215)。两者均通过 [imageio-ffmpeg](https://pypi.org/project/imageio-ffmpeg/0.8.2/) 提供独立的 [FFmpeg](https://ffmpeg.org/download.html) 可执行文件。构建时校验下载文件，具体来源和许可文本见 Windows 安装目录或 Mac 应用包 Contents/Resources 下的 `licenses/`。

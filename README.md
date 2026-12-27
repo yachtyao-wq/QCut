@@ -127,7 +127,7 @@ curl -sS -D - -o /dev/null -r 0-15 http://127.0.0.1:19372/assets/waves.mp4
 
 ### 拉流录制和本机服务
 
-- 安装一次后，网页可请求系统打开固定链接 `qcut-recorder://start`。Windows 通过当前用户的 `Software\Classes` 注册固定的 Python 启动命令。macOS 在解压目录内生成仅处理启动请求的 QCut Recorder.app，使用 [CFBundleURLTypes](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleurltypes) 声明协议。安装脚本启动服务，卸载脚本只移除对应的启动方式。移动目录后需要重新安装。没有开机自启动项。
+- 网页唤起使用固定链接 `qcut-recorder://start`。Windows 安装器在当前用户的 `Software\Classes` 注册固定命令，不拼接 URL 参数。macOS 的原生菜单栏应用通过 [CFBundleURLTypes](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleurltypes) 声明协议，启动器不解析链接内容。安装后尝试以桌面登录用户身份启动服务，不设置开机启动项。
 - 点击「开始录制」时，网站和单文件版先用 HEAD 请求探测本机授权页。可达仅代表有服务响应，仍须完成来源授权。连接失败时请求系统打开应用，最多等待约 9 秒。浏览器无法可靠区分未安装、拒绝打开应用或网络访问受限，所以提示同时提供下载与手动排查方法。Chrome 可能要求允许[本机网络访问](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access)。授权后 `check` 会试运行 `ffmpeg -version`，失败时显示安装入口。直播地址、连接令牌和工程路径都不会拼接到唤起链接。
 
 - Mac 双击 `启动央视频轻剪直播.command`，或执行 `python3 -B server.py --open`。剪辑和静态部署仍可独立使用。拉流另需 FFmpeg，优先指定 `QJ_FFMPEG`，也可使用 PATH 中的版本。兼容转码使用 libx264 和 AAC。
@@ -214,9 +214,13 @@ python3 build.py
 
 ### 打包本机拉流环境
 
-在 `轻剪/` 下运行 `python3 package_runtime.py`，需安装 curl 并能访问 Python.org、GitHub 和 PyPI。首次运行会下载并校验指定版本的 Python 和 FFmpeg，缓存放在 `.runtime-cache/`。可用第一个命令行参数指定其他缓存目录。更新 `runtime_setup.py`、`server.py`、`recorder.py` 或 `pair.html` 后需重打包。
+在 macOS 上准备 Xcode Command Line Tools、Python 3.9+、Pillow、NSIS 3 和 7-Zip。在 `轻剪/` 下运行 `python3 package_runtime.py`，再运行 `python3 tests/installers.py` 验证产物。构建时按固定 SHA-256 校验 Python 和 FFmpeg 依赖，默认缓存目录为 `.runtime-cache/`，可用首个参数替换。缓存中如有哈希匹配的旧版便携 ZIP，仅复用其中的运行库和许可。服务代码与安装器始终从源码重新构建。修改 `installer/`、`server.py`、`recorder.py` 或 `pair.html` 后应重新打包。发布新版本时递增构建脚本内的 VERSION。
 
-发布时将 `downloads/` 内的 `qcut-windows-x64.zip`、`qcut-macos.zip` 和 `SHA256SUMS.txt` 与网页按原目录结构一并提供。Git 仅跟踪构建脚本和许可文件。离线 HTML 也从同级 `downloads/` 查找下载包。用户完整解压后运行一次 Install-QCut 脚本，也可运行 Start-QCut 手动启动，服务以 `--runtime` 模式监听本机回环地址，只提供录制、授权与状态接口。普通剪辑和导出无需运行该服务。
+- Windows 10+ x64 使用 NSIS 中文向导，安装到当前用户的 `%LOCALAPPDATA%\Programs\QCut Recorder`。内置 Python 先执行 `--runtime --installed --check-install` 检查 FFmpeg 和必需文件，再写入协议、快捷方式和卸载信息。卸载仅清理安装清单内文件与本安装持有的协议。
+- macOS 12+ 使用 `pkgbuild` 和 `productbuild` 生成双架构 PKG，固定安装到 `/Applications/QCut Recorder.app`。升级前退出菜单栏服务。应用启动时选择对应架构的 Python 和 FFmpeg。安装脚本只尝试为本机图形会话的普通用户打开应用，不以 root 身份启动录制。菜单栏可以退出服务，移除应用即可卸载。
+- 默认构建不含受信任的发布者签名。对外签名发布 Mac 版时同时配置 `QJ_APP_IDENTITY`、`QJ_INSTALLER_IDENTITY` 和 `QJ_NOTARY_PROFILE`，分别指定本机钥匙串的 Developer ID Application 身份、Developer ID Installer 身份、notarytool 配置名称。构建会签署内部组件、应用和安装包，然后提交公证、装订票据并验证。Windows 版需另外使用受信任的代码签名证书签署 EXE，签署后重新封装对应 ZIP 并更新校验值。请勿将证书私钥和口令写入代码库。
+- 发布整个 `downloads/`。网页直接下载 `qcut-windows-x64.exe` 和 `qcut-macos.pkg`。同名 ZIP 为旧链接保留，里面只放对应安装器。`SHA256SUMS.txt` 覆盖四个文件。Git 仅跟踪构建代码和许可。离线 HTML 从同级 `downloads/` 查找安装包。
+- 发布前应在干净的目标系统实际下载测试首次安装、覆盖升级、浏览器唤起、手动重启及卸载。检查工程与录制文件保留、卸载后其他应用的协议不受影响。构建机解包自检不能覆盖系统下载安全检查。
 
 ### 发布检查
 
