@@ -12,8 +12,9 @@ def build():
         '<link rel="stylesheet" href="style.css">',
         "<style>" + read("style.css") + "</style>"
     )
-    mark = base64.b64encode((root / 'assets' / 'yangshipin.png').read_bytes()).decode('ascii')
-    html = html.replace('assets/yangshipin.png', 'data:image/png;base64,' + mark)
+    for image in ('assets/yangshipin.png', 'assets/macos-pkg-blocked.png'):
+        encoded = base64.b64encode((root / image).read_bytes()).decode('ascii')
+        html = html.replace(image, 'data:image/png;base64,' + encoded)
     media = {item.name: base64.b64encode(item.read_bytes()).decode("ascii")
              for item in sorted((root / "assets").iterdir())
              if item.suffix in (".jpg", ".mp4")}

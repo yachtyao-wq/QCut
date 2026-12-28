@@ -25,7 +25,8 @@ const liveCapture = (() => {
       '<a download href="downloads/qcut-macos.pkg">macOS · PKG</a>' :
       '<a download href="downloads/qcut-windows-x64.exe">Windows · EXE</a>'
     return `<div id="runtimeHelp" class="runtimeHelp" hidden>
-      <strong>安装或更新本机录制环境</strong>
+      <strong>仅在使用「拉流录制」时需要安装本机录制环境</strong>
+      <p>导入素材、剪辑、添加字幕和导出视频均无需安装。</p>
       <div>${link(mac)}${link(!mac)}</div>
       <p>更新前请先退出旧服务。双击安装包，按向导安装，完成后回到这里重试。直播地址和分段设置会保留。</p>
       <p>未启动时，从${mac?'「应用程序」':'开始菜单'}打开 QCut Recorder。请允许浏览器打开应用、弹窗和访问本机网络。</p>
@@ -84,7 +85,7 @@ const liveCapture = (() => {
           close()
           if (!active()) return false
           help.hidden = false
-          throw Error('暂未连接到录制服务。首次使用请安装运行环境，已安装请检查启动和网络权限。')
+          throw Error('暂未连接到录制服务。首次拉流录制前请安装录制环境，已安装请检查启动和网络权限。')
         }
       } finally { dialog.removeEventListener('close',close) }
       if (same) close()
@@ -128,7 +129,7 @@ const liveCapture = (() => {
         popup.postMessage('qj-connect',base,[port2])
       }
       const pollWindow = setInterval(()=>{ if (popup.closed) cancel() },300)
-      const timer = setTimeout(()=>finish('请先启动本机录制服务。首次使用请从启动页下载安装对应系统的运行环境。'),8000)
+      const timer = setTimeout(()=>finish('请先启动本机录制服务。首次拉流录制前，请从启动页下载安装对应系统的录制环境。'),8000)
       window.addEventListener('message',onReady)
       dialog.addEventListener('close',cancel)
       port1.onmessage = event => {
@@ -357,10 +358,15 @@ const liveCapture = (() => {
       <p class="hint">${disk?.folder ? '自动保存到 '+esc(disk.folder.name)+' / '+recordingSubdir+'，录制服务另保留原件。' : '当前工程未关联文件夹，分段保存在本机录制服务目录。'}</p>
       ${lastFolder ? '<p class="hint">上次录制目录<br>'+esc(lastFolder)+'</p>' : ''}`,
       '开始录制', () => { start(); return false })
+    if (desktop) {
+      const guide = $('.runtimeBox .macInstallHelp').cloneNode(true)
+      guide.open = false
+      $('#runtimeHelp').append(guide)
+    }
     const feedback = $('#liveFeedback')
     feedback.textContent = lastNotice || (same || pairing ? '录制和剪辑均在本机完成。' :
       !desktop ? '手机端暂不支持本机拉流录制，请使用电脑。' :
-      '点击「开始录制」将检查并尝试唤起本机服务。首次使用需安装录制环境。')
+      '仅拉流录制需要安装本机录制环境。点击「开始录制」将检查并尝试启动服务。')
     if (!desktop && !same) $('#runtimeHelp').hidden = false
     const picker = $('#segmentSeconds'), custom = $('#customSeconds')
     const previous = validSegmentSeconds(project.segmentSeconds) ? project.segmentSeconds : 10

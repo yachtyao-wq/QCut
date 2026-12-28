@@ -1625,7 +1625,7 @@ dialog:has(#fontPicker) { width:min(490px,94vw) }
 /* The recorder is optional for editing in the browser. */
 .runtimeBox { display:flex; flex-direction:row; flex-wrap:wrap; align-items:center; gap:8px 24px; margin-top:18px; padding:18px 22px 14px; background:#1d2329; border:1px solid #303940; border-radius:14px }
 .runtimeInfo { flex:1 1 330px }
-.runtimeInfo h2 { margin:0; font-size:16px; font-weight:600 }
+.runtimeInfo h2 { margin:0; font-size:16px; font-weight:600; color:var(--mint) }
 .runtimeBox p { margin:5px 0 0; color:#b2bbc5; font-size:13px; line-height:1.7 }
 .runtimeLinks { display:flex; flex-wrap:wrap; gap:10px }
 .runtimeBox a { color:var(--mint); text-decoration:none }
@@ -1636,6 +1636,12 @@ dialog:has(#fontPicker) { width:min(490px,94vw) }
 .runtimeBox details { flex-basis:100%; font-size:12px; color:#bdc6cf; line-height:1.8 }
 .runtimeBox summary { width:fit-content; cursor:pointer; color:var(--mint) }
 .runtimeBox ol { padding-left:20px; margin:10px 0 0 }
+.macInstallHelp { min-width:0; color:#bdc6cf; font-size:13px; line-height:1.7 }
+.macInstallHelp summary { width:fit-content; cursor:pointer; color:var(--mint) }
+.macInstallHelp ol { padding-left:20px; margin:10px 0 0 }
+.macInstallHelp li + li { margin-top:4px }
+.macInstallHelp img { display:block; width:min(100%,723px); height:auto; max-height:none; margin:12px 0 0; border-radius:10px }
+.runtimeHelp .macInstallHelp { margin-top:12px; padding-top:10px; border-top:1px solid #395153 }
 .runtimeBox+.homeTitle { margin-top:25px }
 @media(max-width:760px) {
   .runtimeBox { padding:14px; gap:10px }
