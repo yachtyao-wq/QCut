@@ -223,7 +223,7 @@ function fitFades(c, input = c) {
   }
 }
 function clipGain(c, t) {
-  const level = c.volume / 100
+  const level = c.volume / 100 * 10 ** ((c.gainDb || 0)/20)
   if (c.fadeIn && t < c.start + c.fadeIn)
     return level * clamp((t - c.start) / c.fadeIn, 0, 1)
   if (c.fadeOut && t > end(c) - c.fadeOut)
@@ -333,6 +333,7 @@ function buttons() {
   $('#emptyPreview').hidden = !!project.clips.length
 }
 function render() {
+  sound.checkTrack()
   clipSelection.syncSelection()
   trackFocus.refresh()
   $('#name').textContent = project.name
@@ -552,13 +553,21 @@ function startPreviewAudio() {
     previewAudio.resume().catch(()=>{})
   } catch { /* The browser may limit the number of open audio contexts. */ }
 }
-function audioOutput(el,state) {
+function audioOutput(el,state,track) {
+  if(state.gain && state.audioTrack!==track){
+    state.gain.disconnect(state.out)
+    state.out=sound.output(previewAudio,track)
+    state.gain.connect(state.out)
+    state.audioTrack=track
+  }
   if (!playing || previewAudio?.state!=='running' || state.input || state.native) return
   try {
     const gain = previewAudio.createGain()
     gain.gain.value = 0
     state.input = previewAudio.createMediaElementSource(el)
-    state.input.connect(gain).connect(previewAudio.destination)
+    state.out=sound.output(previewAudio,track)
+    state.audioTrack=track
+    state.input.connect(gain).connect(state.out)
     state.gain = gain
     el.muted = false
     el.volume = 1
@@ -684,17 +693,17 @@ function sync() {
     if (playing && !clock) clock = { c, el, offset }
     const sound = paired.get(c) || c
     const silent = !!(muted || sound.detached || project.tracks[sound.track].mute)
-    audioOutput(el,state)
+    audioOutput(el,state,sound.track)
     const gain = clipGain(sound, now)
     if (state.gain) {
-      const level = silent ? 0 : gain
+      const level = sound.detached || project.tracks[sound.track].mute ? 0 : gain
       if (state.level!==level) {
         state.gain.gain.value = level
         state.level = level
       }
     } else {
       if (el.muted !== silent) el.muted = silent
-      if (el.volume !== gain) el.volume = gain
+      if (el.volume !== Math.min(gain,1)) el.volume = Math.min(gain,1)
     }
     if (el.playbackRate !== c.speed) el.playbackRate = c.speed
     if (el.preservesPitch) el.preservesPitch = false
@@ -736,7 +745,7 @@ function sync() {
       const m = source(c)
       if (!m) continue
       const el = ensurePlayer(c, m)
-      if (m.kind!=='image') audioOutput(el,previewState.get(el))
+      if (m.kind!=='image') audioOutput(el,previewState.get(el),c.track)
       let offset = recordings.offset(c)
       if (!recordings.run(c)) offset = mediaTime(el,offset)
       previewState.get(el).lastSeek = undefined
@@ -769,6 +778,7 @@ function toggle(stopAt) {
   }
   if (now >= duration()) seek(0)
   playing = true
+  sound.reset()
   picture.hide()
   startPreviewAudio()
   recordings.start()
@@ -822,6 +832,7 @@ function toggle(stopAt) {
   refreshPlayback()
 }
 function seek(t, retarget = true) {
+  sound.reset()
   pause()
   now = clamp(round(t), 0, duration())
   sync()
@@ -855,7 +866,7 @@ function nudgeClip(direction) {
   checkpoint()
   c.start = start
   now = clamp(inside ? shiftFrame(now, direction) : now, 0, duration())
-  if (tab===4) renderLibrary()
+  if (tab===4 || tab===2) renderLibrary()
   timeline()
   buttons()
   sync()
@@ -866,6 +877,7 @@ $('#prev').onclick = () => stepFrames(-1)
 $('#next').onclick = () => stepFrames(1)
 $('#mute').onclick = () => {
   muted = !muted
+  sound.listen()
   $('#mute').innerHTML = icon(muted ? 'volume-x' : 'volume-2')
   sync()
 }
@@ -914,6 +926,7 @@ function renderLibrary() {
     lib.innerHTML = '<button class="import">' + icon('plus') + '添加字幕</button>'
     $('.import').onclick = () => addText()
     captions.panel(lib,true)
+    subtitles.mount()
     return
   }
   if (tab === 4) return transitions.panel()
@@ -925,7 +938,7 @@ function renderLibrary() {
     $$('.preset').forEach((b, i) => (b.onclick = () => edit(() => (c.filter = i))))
     return
   }
-  const items = project.assetIds.map((id) => media.get(id)).filter((m) => m && (m.kind === 'audio') === !!tab)
+  const items = catalog.search()
   lib.innerHTML = `<button class="import">${icon('plus')}导入${tab ? '音频' : '素材'}</button>
  <div class="row libTitle"><b>${tab ? '我的音频' : '项目素材'}</b><span>${items.length}</span><div class="spacer"></div><button title="网格视图" class="${listMode ? '' : 'active'}">${icon('layout-grid')}</button><button title="列表视图" class="${listMode ? 'active' : ''}">${icon('list')}</button></div>
  <div class="grid ${listMode ? 'list' : ''}"></div>${items.length ? '' : '<div class="empty">' + icon(tab ? 'music-2' : 'folder-plus') + (phoneEditor.enabled ? '点上方按钮导入，再点素材上的 ＋ 添加到时间线' : '拖放文件到这里导入') + '</div>'}`
@@ -937,8 +950,14 @@ function renderLibrary() {
         renderLibrary()
       }),
   )
-  for (const m of items) appendAssetCard(m)
   assetSelection.mount()
+  catalog.mount()
+  if(tab===1){
+    $('.import').insertAdjacentHTML('afterend','<div class="qcTools"><button id="loudness">响度统一</button><button id="toggleMeter">电平表 · 显示 / 隐藏</button></div>')
+    sound.trackPicker()
+    $('#loudness').onclick=sound.open
+    $('#toggleMeter').onclick=()=>$('#levels').hidden=!$('#levels').hidden
+  }
 }
 function appendAssetCard(m) {
   const e = document.createElement('div')
@@ -950,6 +969,7 @@ function appendAssetCard(m) {
  ${m.kind !== 'image' ? `<span class="duration">${timecode(m.len)}</span>` : ''}
  <button class="preview" title="预览素材">${icon('play')}</button><button class="options" title="素材选项">${icon('ellipsis')}</button><button class="plus" title="添加到时间线">${icon('plus')}</button></div>
  <div class="assetName">${esc(m.name)}</div>`
+  catalog.decorate(e,m)
   assetSelection.bind(e,m)
   e.querySelector('.plus').onclick = () => insert(m)
   e.querySelector('.options').onclick = (ev) => assetMenu(ev.currentTarget, m)
@@ -963,11 +983,16 @@ function appendAssetCard(m) {
 }
 function previewAsset(m) {
   modal(m.name + videoDetails(m), m.kind === 'image' ? '<img alt="素材预览">' : `<${m.kind} controls autoplay></${m.kind}>`)
-  $('dialog img,dialog video,dialog audio').src = m.url
+  const el=$('dialog img,dialog video,dialog audio')
+  el.src=m.url
+  const offset=catalog.offset(m)
+  if(offset!=null)el.onloadedmetadata=()=>{el.currentTime=offset+(m.videoStart||0)}
 }
 function assetMenu(anchor, m) {
   menu(anchor, [
     ['play', '预览素材', () => previewAsset(m)],
+    ['folder-plus','标签、目录与收藏',()=>catalog.manage([m])],
+    ['video','在时间线定位',()=>catalog.locate(m)],
     ...(m.kind === 'video' && m.width ? [['ratio', '工程匹配此视频', () => {
       edit(() => matchSource(m))
       follow()
@@ -1350,6 +1375,9 @@ function inspector() {
         break
       }
       group('基础', slider('音量', 'volume', 0, 100), { volume: 100 })
+      box.insertAdjacentHTML('beforeend','<div class="qcTools"><button id="clipNorm">响度统一</button><button id="gainReset">增益 '+(c.gainDb||0).toFixed(1)+' dB · 重置</button></div>')
+      $('#clipNorm').onclick=sound.open
+      $('#gainReset').onclick=()=>edit(()=>{c.gainDb=0})
       if (!m?.sample) {
         const limit = Math.min(10, c.len)
         const fadeField = (title, key) => field(title,
@@ -1446,7 +1474,7 @@ function inspector() {
       if (key === 'speed') {
         setSpeed(c, value)
         $('#length').textContent = c.len
-        if (tab===4) renderLibrary()
+        if (tab===4 || tab===2) renderLibrary()
         timeline()
       } else for (const item of groupTargets) item[key] = value
       if (text && (key === 'x' || key === 'y')) captions.rememberPosition(c)
@@ -1469,7 +1497,7 @@ function inspector() {
         drawFades($('.clip.selected'), c)
       }
       if (key === 'fadeIn' || key === 'fadeOut' || key === 'volume') waveforms.refresh()
-      if (key === 'text') timeline()
+      if (key === 'text') { c.reviewed=false;timeline();if(tab===2)subtitles.draw() }
       buttons()
       sync()
       save()
@@ -1515,6 +1543,7 @@ function tAt(x) {
   return Math.max(0, gridTime((x - strip.getBoundingClientRect().left - origin) / pixels))
 }
 function pointer() {
+  if(tab===2)subtitles.tick()
   // Keep the animated transform local even on multi-hour, frame-zoomed strips.
   const x = xAt(now), base = Math.floor(x/8192)*8192
   const head = $('#head')
@@ -1997,6 +2026,7 @@ strip.oncontextmenu = (e) => {
   const multi = clipSelection.count>1
   menu(loc, [
     ...(multi ? [] : [
+      ...(c.mid?[['folder-plus','定位原素材',()=>catalog.reveal(c)]]:[]),
       ...(source(c)?.kind === 'video' && !c.detached ? [['audio-lines', '分离音频', () => separateAudio(c)]] : []),
       ['scissors', '在此分割', () => $('#split').click()],
       ['copy-plus', '复制片段', () => $('#copy').click()],
@@ -2144,7 +2174,7 @@ strip.onpointerdown = (e) => {
       if (changed) {
         checkpoint(before)
         if (trim) inspector()
-        if (tab===4) renderLibrary()
+        if (tab===4 || tab===2) renderLibrary()
         now = Math.min(now, duration())
         timeline()
         buttons()
@@ -2272,7 +2302,7 @@ async function separateAudio(c) {
   })
   if (!tr) return toast('对应时间的音轨不可用，请先移开片段或解除锁定、隐藏和静音')
   const audio = { ...clip(c.mid, tr, c.start, c.len), audioOnly: true,
-    offset: c.offset, speed: c.speed, volume: c.volume, fadeIn: c.fadeIn, fadeOut: c.fadeOut }
+    offset: c.offset, speed: c.speed, volume: c.volume, gainDb:c.gainDb||0, fadeIn: c.fadeIn, fadeOut: c.fadeOut }
   edit(() => {
     // A muted source track must not become audible as a side effect.
     if (project.tracks[c.track].mute || project.tracks[c.track].hidden) audio.volume = 0

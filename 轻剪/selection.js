@@ -148,7 +148,7 @@ const clipSelection = (() => {
         checkpoint(before)
         now = Math.min(now,duration())
         timeline()
-        if (tab===4) renderLibrary()
+        if (tab===4 || tab===2) renderLibrary()
         inspector()
         buttons()
         sync()

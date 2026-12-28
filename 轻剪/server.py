@@ -2,7 +2,7 @@
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 import json, os, re, secrets, shutil, webbrowser, sys, signal, subprocess
 import threading, time
-import recorder
+import recorder, speech
 
 runtime_only = '--runtime' in sys.argv
 grants = {}
@@ -42,12 +42,12 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Origin', origin)
             self.send_header('Vary', 'Origin')
             self.send_header('Access-Control-Allow-Methods', 'POST')
-            self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-QJ-Key')
+            self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-QJ-Key, X-QJ-Language, X-QJ-Prompt')
             self.send_header('Access-Control-Expose-Headers', 'X-QJ-Name, X-QJ-Time')
             self.send_header('Access-Control-Allow-Private-Network', 'true')
 
     def do_OPTIONS(self):
-        if not self.allowed_host() or self.path != '/api/live':
+        if not self.allowed_host() or self.path not in ('/api/live','/api/speech','/api/forget'):
             return self.send_error(404)
         self.send_response(204)
         self.cors()
@@ -64,11 +64,24 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        if self.path not in ('/api/live','/api/pair') or not self.allowed_host():
+        if self.path not in ('/api/live','/api/pair','/api/speech','/api/profile','/api/monitor','/api/forget') or not self.allowed_host():
             return self.send_error(404)
         origin = self.headers.get('Origin')
         same = origin == 'http://' + self.headers['Host']
-        if not same and (self.path == '/api/pair' or not authorized(origin, self.headers.get('X-QJ-Key'))):
+        if self.path == '/api/forget':
+            speech.forget(self.headers.get('X-QJ-Key'))
+            return self.reply({'ok':True})
+        if self.path == '/api/speech':
+            from urllib.parse import unquote
+            try:
+                size = int(self.headers.get('Content-Length','0'))
+                if not 44 < size <= 4000000 or self.headers.get_content_type() != 'audio/wav':
+                    raise ValueError('音频格式或分段大小错误')
+                return self.reply(speech.transcribe(origin,self.headers.get('X-QJ-Key'),self.rfile.read(size),
+                    self.headers.get('X-QJ-Language','zh'),unquote(self.headers.get('X-QJ-Prompt',''))))
+            except ValueError as err:
+                return self.reply({'error':str(err)},400)
+        if not same and (self.path in ('/api/pair','/api/profile','/api/monitor') or not authorized(origin, self.headers.get('X-QJ-Key'))):
             return self.reply({'error':'本机授权已失效，请再次点击「开始录制」并允许连接。'},403)
         try:
             size = int(self.headers.get('Content-Length','0'))
@@ -77,6 +90,10 @@ class Handler(SimpleHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data,dict):
                 raise ValueError('无效请求')
+            if self.path == '/api/monitor':
+                return self.reply(recorder.monitor(data.get('stop') is True))
+            if self.path == '/api/profile':
+                return self.reply(speech.configure(data))
             if self.path == '/api/pair':
                 return self.reply(grant(data.get('origin')))
             result = recorder.dispatch(data)
@@ -105,14 +122,14 @@ class Handler(SimpleHTTPRequestHandler):
             super().log_message(fmt,*args)
 
     def do_HEAD(self):
-        if not self.allowed_host() or (runtime_only and self.path != '/pair.html'):
+        if not self.allowed_host() or (runtime_only and self.path not in ('/pair.html','/speech.html','/monitor.html')):
             return self.send_error(404)
         super().do_HEAD()
 
     def do_GET(self):
         if not self.allowed_host():
             return self.send_error(403)
-        if runtime_only and self.path != '/pair.html':
+        if runtime_only and self.path not in ('/pair.html','/speech.html','/monitor.html'):
             if self.path == '/':
                 return self.reply({'status':'央视频轻剪录制服务已启动，请返回剪辑网页。'})
             return self.send_error(404)
@@ -163,7 +180,8 @@ if __name__ == '__main__':
         sys.exit('本机端口 19372 已占用。若已启动央视频轻剪，请使用原来的窗口。')
     print('央视频轻剪本机录制服务已启动，使用期间请保持此窗口打开。')
     if runtime_only:
-        print('请返回央视频轻剪网页，点击「拉流录制」，在弹窗中确认连接。')
+        print('请返回央视频轻剪网页，在拉流录制或自动字幕中确认连接。')
+        print('本机录制状态与停止  http://127.0.0.1:19372/monitor.html')
     else:
         print('本机入口  http://127.0.0.1:19372/')
         print('本机入口可直接录制。单文件版和网站版请在弹窗确认连接。')

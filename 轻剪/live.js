@@ -25,8 +25,8 @@ const liveCapture = (() => {
       '<a download href="downloads/qcut-macos.pkg">macOS · PKG</a>' :
       '<a download href="downloads/qcut-windows-x64.exe">Windows · EXE</a>'
     return `<div id="runtimeHelp" class="runtimeHelp" hidden>
-      <strong>仅在使用「拉流录制」时需要安装本机录制环境</strong>
-      <p>导入素材、剪辑、添加字幕和导出视频均无需安装。</p>
+      <strong>拉流录制和自动字幕需要本机服务</strong>
+      <p>导入素材、剪辑、手动添加字幕和导出视频均无需安装。</p>
       <div>${link(mac)}${link(!mac)}</div>
       <p>更新前请先退出旧服务。双击安装包，按向导安装，完成后回到这里重试。直播地址和分段设置会保留。</p>
       <p>未启动时，从${mac?'「应用程序」':'开始菜单'}打开 QCut Recorder。请允许浏览器打开应用、弹窗和访问本机网络。</p>
@@ -172,19 +172,44 @@ const liveCapture = (() => {
       clearTimeout(timer)
     }
   }
+  const recoveryKey=()=> 'qcut.recover.'+(project.lastTake || project.id)
+  function savedSession(){
+    try{
+      const s=JSON.parse(localStorage.getItem(recoveryKey()))
+      if(s && /^[a-f0-9]{32}$/.test(s.session) && /^\d{8}-\d{6}-[a-f0-9]{6}$/.test(s.folder) &&
+          [0,1,null].includes(s.track) && validSegmentSeconds(s.seconds) && /^[a-z0-9]{1,32}$/.test(s.take))return s
+    }catch{}
+  }
+  function rememberSession(s){
+    if(!s.folder)return
+    const {session,folder,take,track,seconds,managed,preserveGap}=s
+    const previous=recoveryKey()
+    localStorage.setItem('qcut.recover.'+take,JSON.stringify({session,folder,take,track,seconds,managed,preserveGap}))
+    project.lastTake=take
+    if(previous!==recoveryKey())localStorage.removeItem(previous)
+    save()
+  }
+  function sessionParams(s){return {session:s.session,folder:s.folder}}
   function refresh() {
     const s = state
     const status = !s ? '拉流录制' : s.stopping ? '正在收尾' :
-      !s.count && s.elapsed===0 ? '正在拉流' : '录制中'
+      s.offline?'状态待确认':s.reconnecting?'正在重连':!s.count && s.elapsed===0 ? '正在拉流' : '录制中'
     button.classList.toggle('recording',!!s)
     button.querySelector('span').textContent = s ? status + ' ' + timecode(s.elapsed) + ' · ' + s.next + ' 段' : status
     button.title = s ? '查看录制状态与本机目录' : '从 RTMP / RTMPS 直播源录制'
     stopButton.hidden = !s
     stopButton.disabled = !!s?.stopping
     const summary = $('#liveSummary')
+    if(s && $('#retrySource')){
+      $('#retrySource').hidden=!s.retry||s.stopping
+      $('#retryArchive').hidden=!s.archiveError||!disk?.folder
+    }
     if (s && summary) summary.textContent = status + ' · ' + timecode(s.elapsed) + ' · 每段约 ' + segmentLabel(s.seconds) + ' · 已导入 ' + s.next +
       ' 段 / 已录好 ' + s.count + ' 段' +
       (s.directory ? ' · 工程已存 '+s.archived+' 段' : '') +
+      (s.managed?' · 本机托管 '+s.managed+' 分钟':'')+
+      (s.remaining!=null?'\n录制盘预计剩余 '+s.remaining+' 分钟'+(s.remaining<15?' · 空间不足，请准备收尾':''):'')+
+      (s.retry?'\n'+s.retry+' 秒后重试':'')+(s.events?.length?'\n'+s.events.slice(-4).join('\n'):'')+
       (s.archiveError ? '\n'+s.archiveError : '') + (s.notice ? '\n' + s.notice : '')
   }
   // Keep history local to this browser. A failed storage operation must never stop capture.
@@ -311,6 +336,7 @@ const liveCapture = (() => {
       const target = state.track == null ? '已完成的分段只加入素材库。' :
         '已完成的分段会追加到 V'+(state.track+1)+' 末尾。该轨道锁定时只加入素材库。'
       modal('拉流录制', `<div class="formatNote" id="liveSummary"></div>
+        <div class="qcTools"><button id="retrySource" hidden>立即重连</button><button id="retryArchive" hidden>补存到工程目录</button><a target="_blank" rel="noopener" href="http://127.0.0.1:19372/monitor.html">本机状态</a></div>
         <p>${target}
         可关闭此窗口继续剪辑。导出时暂缓导入，录制会继续。</p>
         <div class="streamField nextStreamField">
@@ -320,6 +346,17 @@ const liveCapture = (() => {
         </div>
         <p class="hint">保存位置<br>${esc(lastFolder)}</p>`,
         '停止录制', () => stop())
+      $('#retrySource').onclick=()=>{if(state)call('retry',sessionParams(state)).catch(e=>toast(e.message))}
+      $('#retryArchive').onclick=async()=>{
+        const s=state
+        try{
+          if(!s||!disk?.folder)return
+          if(await disk.folder.requestPermission({mode:'readwrite'})!=='granted')throw Error('请允许写入工程目录')
+          s.directory=await recordingDirectory(disk.folder)
+          s.archiveError=''
+          refresh()
+        }catch(e){toast(e.message)}
+      }
       const panel = $('#streamHistory')
       const preselect = url=>{
         nextSource = url
@@ -351,13 +388,17 @@ const liveCapture = (() => {
           inputmode="numeric" placeholder="输入 1 至 ${maxSegmentSeconds} 的整数，例如 90"></label>
       <label class="wide">录制方式<select id="liveMode"><option value="copy">原码录制 · 按关键帧分段</option>
         <option value="transcode">兼容转码 · H.264 + AAC</option></select></label>
+      <label class="wide">关闭网页后<select id="hostLimit"><option value="0">停止录制（默认）</option><option value="30">本机托管 · 总计最多 30 分钟</option><option value="120">本机托管 · 最多 2 小时</option><option value="360">本机托管 · 最多 6 小时</option><option value="720">本机托管 · 最多 12 小时</option></select></label>
+      <label class="wide">重连后时间线<select id="liveGap"><option value="compact">紧接上段并标记缺口</option><option value="preserve">按本机时间预留缺口并标记</option></select></label>
+      <button class="wide" id="recoverTake" ${savedSession()?'':'hidden'}>重新接管 / 补入上次录制分段</button>
       <div id="liveFeedback" class="formatNote" aria-live="polite"></div>
       </div>
       ${helpPanel()}
-      <p class="hint">支持 RTMP / RTMPS。原码模式推荐 H.264 + AAC。每段完成后才会导入，录制会持续到手动停止或断流。提前停止会保留尾段。分段原件保留在本机，浏览器也会缓存一份。</p>
+      <p class="hint">支持 RTMP / RTMPS。原码模式推荐 H.264 + AAC。每段完成后才会导入，新版服务断流会自动重试。托管从起录时计时，关闭编辑器后可从 <a href="http://127.0.0.1:19372/monitor.html" target="_blank" rel="noopener">本机状态页</a> 停录。新场次会替换上次的接管入口，原件保留。提前停止会保留尾段。分段原件保留在本机，浏览器也会缓存一份。</p>
       <p class="hint">${disk?.folder ? '自动保存到 '+esc(disk.folder.name)+' / '+recordingSubdir+'，录制服务另保留原件。' : '当前工程未关联文件夹，分段保存在本机录制服务目录。'}</p>
       ${lastFolder ? '<p class="hint">上次录制目录<br>'+esc(lastFolder)+'</p>' : ''}`,
       '开始录制', () => { start(); return false })
+    $('#recoverTake').onclick=recoverTake
     if (desktop) {
       const guide = $('.runtimeBox .macInstallHelp').cloneNode(true)
       guide.open = false
@@ -366,7 +407,7 @@ const liveCapture = (() => {
     const feedback = $('#liveFeedback')
     feedback.textContent = lastNotice || (same || pairing ? '录制和剪辑均在本机完成。' :
       !desktop ? '手机端暂不支持本机拉流录制，请使用电脑。' :
-      '仅拉流录制需要安装本机录制环境。点击「开始录制」将检查并尝试启动服务。')
+      '拉流录制与自动字幕需要本机服务。点击「开始录制」将检查并尝试启动服务。')
     if (!desktop && !same) $('#runtimeHelp').hidden = false
     const picker = $('#segmentSeconds'), custom = $('#customSeconds')
     const previous = validSegmentSeconds(project.segmentSeconds) ? project.segmentSeconds : 10
@@ -420,6 +461,7 @@ const liveCapture = (() => {
     const url = $('#streamURL').value.trim()
     if (!validSource(url)) return fail('请填写完整的 RTMP 或 RTMPS 地址。')
     const app = project
+    const managed=+$('#hostLimit').value, preserveGap=$('#liveGap').value==='preserve'
     const session = Array.from(crypto.getRandomValues(new Uint8Array(16)), n=>n.toString(16).padStart(2,'0')).join('')
     const target = $('#liveTarget').value
     const track = {v1:0, v2:1, bin:null}[target]
@@ -435,6 +477,8 @@ const liveCapture = (() => {
     const help = $('#runtimeHelp')
     help.hidden = true
     submit.disabled = true
+    const recover=$('#recoverTake')
+    recover.disabled=true
     form.querySelector('.streamField').inert = true
     feedback.textContent = '正在连接本机录制服务…'
     feedback.classList.remove('invalid')
@@ -457,6 +501,8 @@ const liveCapture = (() => {
           throw error
         }
       }
+      if(managed && !check.recovery)throw Error('请升级本机录制服务后再启用托管')
+      if(!check.recovery)toast('旧版服务，仅支持普通录制，升级后可自动重连')
       if (!check.available) {
         help.hidden = false
         throw Error('FFmpeg 缺失或无法运行，请安装或更新录制环境后重试。')
@@ -478,7 +524,7 @@ const liveCapture = (() => {
       }
       if (!form.isConnected || !dialog.open || project !== app) return
       issued = true
-      const info = await call('start',{session,url,seconds,transcode})
+      const info = await call('start',{session,url,seconds,transcode,managed})
       if (!form.isConnected || !dialog.open || project !== app) {
         await call('stop',{session})
         return
@@ -489,8 +535,13 @@ const liveCapture = (() => {
         project.segmentSeconds = seconds
         save()
       }
-      const s = state = {session,take:uid(),track,seconds,elapsed:0,next:0,count:0,stopping:false,notice:'',app,
+      const s = {session,folder:info.takeFolder,managed,preserveGap,take:uid(),track,seconds,elapsed:0,next:0,count:0,stopping:false,notice:'',app,
         directory,archived:0,files:new Map(),archiveError:'',historyEntry}
+      try{rememberSession(s)}catch{
+        if(managed)throw Error('浏览器无法保存接管凭据，已取消托管录制')
+        toast('浏览器禁止保存，本次无法接管')
+      }
+      state=s
       dialog.close()
       refresh()
       poll(s)
@@ -500,27 +551,67 @@ const liveCapture = (() => {
       fail(e.message)
     } finally {
       submit.disabled = false
+      recover.disabled=false
       form.querySelector('.streamField').inert = false
     }
   }
 
+  async function recoverTake(){
+    const saved=savedSession(),form=$('#liveForm'),feedback=$('#liveFeedback'),app=project
+    if(!saved||state||busy||importing||exporting)return
+    const btn=$('#recoverTake'),submit=$('dialog .primary')
+    btn.disabled=submit.disabled=true
+    try{
+      if(!await prepare(form,feedback,$('#runtimeHelp')))return
+      const info=await call('status',sessionParams(saved))
+      if(project!==app||state||!form.isConnected||!dialog.open)return
+      const last=app.captureLog?.[saved.take]
+      const next=last?.next||0
+      if(info.count<next)throw Error('本机场次清单不完整，请检查原件')
+      let directory,archiveError=''
+      try{directory=await recordingDirectory(disk?.folder)}
+      catch{archiveError='工程目录未授权，暂存于本机服务'}
+      if(project!==app||state||!form.isConnected||!dialog.open)return
+      const s=state={...saved,app,next,archived:last?.archived||0,directory,archiveError,
+        files:new Map(),notice:'',elapsed:info.elapsed,count:info.count,stopping:info.closed,previous:last,restoring:true}
+      lastFolder=info.folder
+      dialog.close()
+      refresh()
+      poll(s)
+    }catch(e){feedback.textContent=e.message;feedback.classList.add('invalid')}
+    finally{btn.disabled=submit.disabled=false}
+  }
   function appendSegment(s,m) {
     const initial = project.autoMatch
     if (initial) matchSource(m)
     media.set(m.id,m)
     project.assetIds.push(m.id)
+    const finish=s.files.get(s.next)?.finish||m.file.lastModified
+    const wall=Math.max(0,Math.round(finish-m.len*1000))
+    const batch=m.name.replace(/-\d+\.mp4$/,'')
+    const gap=s.previous && s.previous.batch!==batch ? Math.max(0,round((wall-s.previous.finish)/1000)):0
+    project.assetMeta||={}
+    project.assetMeta[m.id]={take:s.take,part:s.next,wall,gap}
+    project.captureLog||={}
+    s.previous=project.captureLog[s.take]={next:s.next+1,archived:s.archived,batch,finish}
     const {track} = s
     const add = track != null && !project.tracks[track].lock
-    const at = add ? appendTime(track) : null
+    const skip=s.preserveGap && gap>.25?gap:0
+    const at = add ? round(appendTime(track)+skip) : null
     if (add) {
       const c = clip(m.id,track,at,m.len)
       c.take = s.take
+      if(gap>.25){
+        const mark={time:at,name:'断流约 '+gap.toFixed(1)+' 秒'}
+        ;(project.marks||=[]).push(mark)
+      }
       project.clips.push(c)
       recordings.appended(c)
       // Undoing a prior edit must not remove subsequently received footage.
       for (const snapshot of [...historyBack,...historyNext]) {
-        const start = snapshot.clips.reduce((t,item)=>item.track === track ? Math.max(t,end(item)) : t,0)
+        const start = round(skip+snapshot.clips.reduce((t,item)=>item.track === track ? Math.max(t,end(item)) : t,0))
         snapshot.clips.push({...c,start})
+        if(gap>.25)(snapshot.marks||=[]).push({time:start,name:'断流约 '+gap.toFixed(1)+' 秒'})
       }
       if (project.clips.length === 1) {
         selected = c.id
@@ -537,12 +628,7 @@ const liveCapture = (() => {
     }
     if (initial || (add && project.clips.length === 1)) render()
     else {
-      if (tab === 0) {
-        $('#lib .empty')?.remove()
-        appendAssetCard(m)
-        assetSelection.update()
-        $('#lib .libTitle span').textContent = $('#lib .grid').childElementCount
-      }
+      if (tab === 0) catalog.appended(m)
       if (add) {
         if (tab===4) transitions.panel()
         timeline()
@@ -562,10 +648,12 @@ const liveCapture = (() => {
   async function drain(s) {
     while (state===s && s.directory && s.archived<s.count) {
       const index = s.archived
-      const file = await call('segment',{session:s.session,index})
+      const file = await call('segment',{...sessionParams(s),index})
       try {
-        const handle = await archiveSegment(s.directory,file)
-        s.files.set(index,handle)
+        const handle = await archiveSegment(s.directory,file,s.restoring)
+        if(index>=s.next)s.files.set(index,{handle,finish:file.lastModified})
+        const cached=project.captureLog?.[s.take]
+        if(cached){cached.archived=index+1;save()}
         s.archived++
         refresh()
       } catch (e) {
@@ -578,9 +666,9 @@ const liveCapture = (() => {
     }
     while (state === s && s.next < s.count && readyForImport()) {
       if (!s.pending) {
-        const handle = s.files.get(s.next)
+        const handle = s.files.get(s.next)?.handle
         const saved = handle && await handle.getFile().catch(()=>null)
-        const file = saved || await call('segment',{session:s.session,index:s.next})
+        const file = saved || await call('segment',{...sessionParams(s),index:s.next})
         if (project !== s.app) return
         s.pending = await loadFile(file,true,saved ? 'recording' : null)
       }
@@ -592,7 +680,7 @@ const liveCapture = (() => {
       refresh()
     }
   }
-  function finish(s,message) {
+  function finish(s,message,unknown=false) {
     if (state !== s) return
     state = null
     if (s.archiveError) message = [message,s.archiveError].filter(Boolean).join(' ')
@@ -601,16 +689,21 @@ const liveCapture = (() => {
     refresh()
     if ($('#liveSummary')) dialog.close()
     if (message && !dialog.open) {
-      modal('录制已停止', '<p>'+esc(message)+'</p><p>已导入 '+s.next+' 个分段。请保留原始文件。</p><p class="hint">'+esc(lastFolder)+'</p>')
+      modal(unknown?'录制状态待确认':'录制已停止', '<p>'+esc(message)+'</p><p>已导入 '+s.next+' 个分段。请保留原始文件。</p><p class="hint">'+esc(lastFolder)+'</p>')
     } else toast(lastNotice)
   }
   async function poll(s) {
     let misses = 0
     while (state === s) {
       try {
-        const result = await call(s.stopping ? 'stop' : 'status',{session:s.session})
+        const result = await call(s.stopping ? 'stop' : 'status',sessionParams(s))
         if (state !== s) return
         misses = 0
+        Object.assign(s,{offline:false,events:result.events,reconnecting:result.reconnecting,retry:result.retry,remaining:result.remaining})
+        if(result.remaining!=null && result.remaining<15 && !s.warned){
+          s.warned=true
+          toast('录制盘预计不足 15 分钟，请尽快收尾')
+        }
         s.elapsed = result.elapsed
         s.count = result.count
         if (s.count>0 && s.historyEntry) {
@@ -629,18 +722,20 @@ const liveCapture = (() => {
           },30000)
           try { await drain(s) } finally { clearInterval(heartbeat) }
         } catch (e) {
-          await call('stop',{session:s.session}).catch(()=>{})
-          finish(s,'导入分段失败。' + e.message + ' 请从本机录制目录取回原件。')
-          return
+          s.notice='导入失败，已保留原件。'+e.message
+          refresh()
+          if(result.closed){finish(s,s.notice+' 请使用补入或从本机目录找回。');return}
+          await wait(3000)
         }
         if (result.closed && s.next === s.count) {
           finish(s,result.error || (!s.next ? '未收到完整分段。' : ''))
           return
         }
       } catch (e) {
+        s.offline=true
         if (++misses >= 4) {
-          await call('stop',{session:s.session}).catch(()=>{})
-          finish(s,e.message)
+          if(!s.folder)await call('stop',{session:s.session}).catch(()=>{})
+          finish(s,'无法确认录制状态。'+e.message+' 请从拉流窗口接管，或在本机状态页检查并停止录制。',true)
           return
         }
         s.notice = '正在重新连接本机服务…'
@@ -658,12 +753,12 @@ const liveCapture = (() => {
   button.onclick = open
   stopButton.onclick = stop
   window.addEventListener('beforeunload',e=>{
-    if (!state) return
+    if (!state || state.managed) return
     e.preventDefault()
     e.returnValue = true
   })
   window.addEventListener('pagehide',()=>{
-    if (state) call('stop',{session:state.session},true).catch(()=>{})
+    if (state && !state.managed) call('stop',{session:state.session},true).catch(()=>{})
   })
   return { get active() { return !!state }, get track() {return state?.track}, get take() {return state?.take}, stop }
 })()

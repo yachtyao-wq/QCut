@@ -74,6 +74,7 @@ Section
   ClearErrors
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\QCut Recorder.lnk" "$INSTDIR\runtime\python.exe" '${ARGS}' "$INSTDIR\QCut.ico"
+  WriteINIStr "$SMPROGRAMS\QCut 录制状态.url" "InternetShortcut" "URL" "http://127.0.0.1:19372/monitor.html"
   WriteRegStr HKCU "${ARP}" "DisplayName" "央视频轻剪录制服务 (QCut Recorder)"
   WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\QCut.ico"
@@ -112,6 +113,7 @@ Section "Uninstall"
   ${EndIf}
   DeleteRegKey HKCU "${ARP}"
   Delete "$SMPROGRAMS\QCut Recorder.lnk"
+  Delete "$SMPROGRAMS\QCut 录制状态.url"
   !include "remove-files.nsh"
   Delete "$INSTDIR\QCut.ico"
   Delete "$INSTDIR\Uninstall.exe"

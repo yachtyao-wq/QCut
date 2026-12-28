@@ -7,6 +7,9 @@
 @end
 
 @implementation Recorder
+- (void)showRecording:(id)sender {
+    [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"http://127.0.0.1:19372/monitor.html"]];
+}
 - (void)application:(NSApplication *)app openURLs:(NSArray<NSURL *> *)urls {
     // On cold launch applicationDidFinishLaunching starts the same fixed service.
     // Repeated opens deliberately do nothing.
@@ -34,6 +37,8 @@
     self.item.button.toolTip = @"央视频轻剪 · 本机录制服务";
     NSMenu *menu = [NSMenu new];
     NSMenuItem *status = [menu addItemWithTitle:@"正在启动…" action:nil keyEquivalent:@""];
+    NSMenuItem *recording = [menu addItemWithTitle:@"录制状态与停止…" action:@selector(showRecording:) keyEquivalent:@""];
+    recording.target = self;
     [menu addItem:NSMenuItem.separatorItem];
     [menu addItemWithTitle:@"退出录制服务" action:@selector(terminate:) keyEquivalent:@"q"];
     self.item.menu = menu;

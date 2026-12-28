@@ -1961,3 +1961,54 @@ dialog:has(#liveSummary) { width:min(530px,95vw) }
 .manyTracks #annotations button {transform:translateY(var(--vertical,0px))}
 .manyTracks #annotations .in {transform:translate(-100%,var(--vertical,0px))}
 .manyTracks #annotations .timeMark {transform:translate(-50%,var(--vertical,0px))}
+
+/* Compact tools in the existing project bin and inspector. */
+.qcTools{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin:9px 0;font-size:12px}
+.qcTools:empty{display:none}
+.qcTools button,.formatGrid button:not(.primary),.cueReview button{background:#303239;min-width:0;height:auto;min-height:32px;white-space:normal}
+.qcTools button{flex:auto;padding:4px 6px}
+.qcTools button[aria-pressed=true]{background:#203b3c;color:var(--mint)}
+.qcTools input,.qcTools select,.formatGrid textarea{background:#15161a;min-width:0;border:1px solid #36393e;padding:7px;border-radius:5px;outline-color:var(--mint)}
+.qcTools input{flex:1 1 40%;width:40%}
+.qcTools select{max-width:42%;padding:6px}
+.qcTools small{color:#bbc1cb;font-size:11px}
+#assetFilter{flex:1}
+.assetInfo{display:block;overflow:hidden;text-overflow:ellipsis;color:#89c9bf;white-space:nowrap;font-size:11px}
+#lib .assetName:has(.assetInfo){height:auto}
+#lib .grid:has(.assetInfo){grid-auto-rows:auto}
+.cueLine{display:flex;align-items:center;border-bottom:1px solid var(--line);border-left:2px solid transparent;gap:4px}
+.cueLine.on{border-left-color:var(--mint);background:#1b3335}
+.cueLine .cueJump{display:grid;gap:3px;justify-content:stretch;text-align:left;flex:1;min-width:0;height:auto;white-space:normal;overflow-wrap:anywhere;padding:8px}
+.cueJump small{font-size:10px;font-variant-numeric:tabular-nums;color:#b0b6c3}
+.cueLine.on small,.cueEdit{color:var(--mint)}
+.cueEdit{font-size:12px;padding:0 5px}
+.cueListen{padding:0 4px;min-width:23px;color:#bfc5d0;font-size:11px}
+.phoneEditor .cueListen{width:36px;height:40px}
+.cueReview{max-height:36vh;overflow:auto}
+.cueReview label{display:flex;align-items:center;gap:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+.cueReview input[type=checkbox]{width:16px;flex:none}
+#asrStatus:empty{display:none}
+.formatGrid textarea,.formatNote{min-width:0;max-width:100%;overflow-wrap:anywhere;user-select:text}
+.formatGrid button.primary{height:auto;min-height:34px;white-space:normal}
+#normAudio{height:38px;margin:0;width:100%}
+#monitorArea{display:flex;min-height:0;min-width:0;flex:1}
+#monitorArea #stage{min-width:0;flex:1 1 0;margin-right:6px}
+#levels{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:minmax(0,1fr) auto;gap:4px;align-self:stretch;width:54px;height:auto;padding:4px 5px 0 0;color:#b3bbc8;font:10px/1.2 ui-monospace,monospace}
+.level{display:flex;flex-direction:column;height:100%;align-items:center;gap:4px;min-height:0}
+.level b{font-weight:400;letter-spacing:-.5px}
+.level i{position:relative;width:9px;flex:1;background:linear-gradient(to top,#40cb93 80%,#edbf54 80% 95%,#ff6c70 95%);overflow:hidden;border-radius:2px}
+.level i:before,.level i:after{content:"";position:absolute;inset:0 0 var(--value);background:#31343b}
+.level i:after{inset:auto 0 var(--hold);height:2px;background:#eef4fa}
+#levelFlag{grid-column:1/-1;font-size:10px}
+#levels.hot{color:#ff8585}
+.phoneEditor #monitorArea{flex-direction:column}
+.phoneEditor #levels{width:100%;display:grid;grid-template-columns:1fr 1fr auto;grid-template-rows:1fr;height:21px;padding:0 12px}
+.phoneEditor .level{flex-direction:row-reverse}
+.phoneEditor .level i{height:5px;background:linear-gradient(to right,#40cb93 80%,#edbf54 80% 95%,#ff6c70 95%)}
+.phoneEditor .level i:before{inset:0 0 0 var(--value)}
+.phoneEditor .level i:after{inset:0 auto 0 var(--hold);width:2px;height:auto}
+.phoneEditor #levelFlag{grid-column:auto}
+.phoneEditor .qcTools button,.phoneEditor .cueEdit{min-height:40px}
+.phoneEditor .qcTools input{font-size:16px}
+
+@media(max-height:620px){.phoneEditor #levels{height:13px}}

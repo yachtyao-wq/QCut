@@ -132,6 +132,7 @@ window.addEventListener('beforeunload', e => {
 })
 function releaseProject() {
   studio.clear()
+  sound.clear()
   transitions.clear()
   waveforms.clear()
   framePreviews.clear()
@@ -342,9 +343,21 @@ async function recordingDirectory(folder) {
     throw Error('请先点击「保存工程」重新授权工程文件夹，再开始录制。')
   return folder.getDirectoryHandle(recordingSubdir,{create:true})
 }
-async function archiveSegment(directory,file) {
+async function archiveSegment(directory,file,resuming=false) {
   if (!directory) return
   if (!/^[a-z0-9_-]+\.mp4$/i.test(file.name)) throw Error('录制分段名称无效')
+  if(resuming){
+    try{
+      const handle=await directory.getFileHandle(file.name),prior=await handle.getFile()
+      if(prior.size===file.size){
+        for(let i=0;i<file.size;i+=1048576){
+          const [a,b]=await Promise.all([prior,file].map(async f=>new Uint8Array(await f.slice(i,i+1048576).arrayBuffer())))
+          if(a.some((x,j)=>x!==b[j]))throw Error('同名分段内容不符，已保留原件')
+        }
+        return handle
+      }
+    }catch(e){if(e.name!=='NotFoundError')throw e}
+  }
   return copyFileOnce(directory,file)
 }
 async function copyFileOnce(directory,file) {
@@ -634,7 +647,9 @@ function decodeProject(data) {
         copy.volume < 0 || copy.volume > 100 || !Number.isInteger(copy.filter) || !filters[copy.filter]) invalid()
     if (['contain','cover','blur'].includes(c.fit)) copy.fit = c.fit
     if (['source-over','screen','multiply','overlay','lighten'].includes(c.blend)) copy.blend = c.blend
+    if (Number.isFinite(c.gainDb) && Math.abs(c.gainDb)<=120) copy.gainDb=c.gainDb
     if (c.mid === null) {
+      copy.reviewed=!!c.reviewed
       copy.text = c.text.slice(0,500)
       copy.font = captionFonts.normalize(c.font)
       if (typeof c.color === 'string' && /^#[0-9a-f]{6}$/i.test(c.color)) copy.color = c.color
@@ -651,6 +666,13 @@ function decodeProject(data) {
   })
   transitions.restore(p.clips,draft.clips)
   draft.captionPosition = readCaptionPosition(p.captionPosition, draft.clips)
+  if(typeof p.lastTake==='string' && /^[a-z0-9]{1,32}$/.test(p.lastTake))draft.lastTake=p.lastTake
+  draft.captureLog={}
+  for(const [key,r] of Object.entries(p.captureLog||{})){
+    if(!/^[a-z0-9]{1,32}$/.test(key)||!r||![r.next,r.archived,r.finish].every(n=>Number.isSafeInteger(n)&&n>=0)||typeof r.batch!=='string')continue
+    draft.captureLog[key]={next:r.next,archived:r.archived,finish:r.finish,batch:r.batch.slice(0,80)}
+  }
+  catalog.restore(draft,p.assetMeta,assets.map(a=>[a.id,a.id]))
   return {draft, assets}
 }
 function chooseFiles(el) {
@@ -711,7 +733,8 @@ async function openDisk(byFolder = false) {
     }
     if (!file.name.toLowerCase().endsWith('.qjian')) throw Error('请选择 .qjian 工程文件')
     if (file.size > 32 * 1024 * 1024) throw Error('请打开 .qjian 工程文件')
-    const {draft, assets} = decodeProject(JSON.parse(await file.text()))
+    const contents=JSON.parse(await file.text())
+    const {draft, assets} = decodeProject(contents)
     const chosenFile = handle
     if (handle && await handle.requestPermission({mode:'readwrite'}).catch(()=>'denied') !== 'granted') handle = null
     if (!folder) folder = await knownProjectFolder(handle)
@@ -783,6 +806,7 @@ async function openDisk(byFolder = false) {
         supplied.set(id,{...m,id})
       }
       draft.assetIds = assets.map(a=>mapping.get(a.id))
+      catalog.restore(draft,contents.project.assetMeta,mapping)
       for (const c of draft.clips) if (c.mid) c.mid = mapping.get(c.mid)
       if (db && supplied.size) {
         const tx = db.transaction('media','readwrite')

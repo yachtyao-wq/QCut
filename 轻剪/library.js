@@ -3,7 +3,7 @@
 const assetSelection = (() => {
   const ids = new Set()
   let anchor, owner, category, choosing = false, focused = false, timer
-  const visible = () => project.assetIds.map(id=>media.get(id)).filter(m=>m && (m.kind==='audio')===(tab===1))
+  const visible = () => catalog.items
   const targets = () => visible().filter(m=>ids.has(m.id))
   function clear() {
     clearTimeout(timer)
@@ -18,7 +18,7 @@ const assetSelection = (() => {
     controls.hidden = !choosing
     $('#pickAssets').textContent = choosing ? '完成' : '多选'
     $('#pickAssets').setAttribute('aria-pressed',String(choosing))
-    $('#assetAll').textContent = ids.size && ids.size===$$('#lib .asset').length ? '取消全选' : '全选'
+    $('#assetAll').textContent = ids.size && ids.size===visible().length ? '取消全选' : '全选'
     $('#assetNumber').textContent = '已选 '+ids.size+' 项'
     $('#addAssets').disabled = $('#removeAssets').disabled = !ids.size
     lib.classList.toggle('choosing',choosing)
@@ -93,6 +93,7 @@ const assetSelection = (() => {
       historyBack.length = historyNext.length = 0
       const tx = db && db.transaction(['media','settings'],'readwrite')
       for (const m of unused) {
+        if(project.assetMeta)delete project.assetMeta[m.id]
         media.delete(m.id)
         if (m.file) URL.revokeObjectURL(m.url)
         if (tx && !m.sample) {
@@ -171,5 +172,5 @@ const assetSelection = (() => {
     e.preventDefault()
     return true
   }
-  return {mount,bind,clear,update,remove,add,keyboard,contextMenu,contains:id=>ids.has(id)}
+  return {mount,bind,clear,update,remove,add,keyboard,targets,contextMenu,contains:id=>ids.has(id)}
 })()

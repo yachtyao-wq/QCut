@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>央视频轻剪 · 本机识别设置</title>
+<style>
+body{max-width:480px;margin:25px auto;padding:0 20px;background:#191a1f;color:#eceef3;font:14px/1.65 system-ui}
+label{display:grid;gap:4px;margin:12px 0}input,button{padding:10px;background:#292d33;color:inherit;border:1px solid #464852;border-radius:6px;font:inherit}
+button{background:#38e3cc;color:#0d2523;cursor:pointer}button:disabled{opacity:.4}
+strong{display:block;color:#47e0c8;overflow-wrap:anywhere}p{color:#c2c7d0}
+</style>
+<h2>配置语音识别服务</h2>
+<strong id="source">请从轻剪的「自动识别」打开</strong>
+<p>仅授权信任的编辑页。允许后，该页可用你的额度提交转写，授权 1 小时内有效，退出本机服务后失效。密钥只在本机进程内存中使用。</p>
+<form autocomplete="off">
+<label>完整 API 地址 · OpenAI 兼容转写<input id="api" type="url" required placeholder="https://…/v1/audio/transcriptions"></label>
+<label>模型 · 需支持 verbose_json 和 segments<input required id="model" maxlength="120" placeholder="填写服务商提供的模型名称"></label>
+<label>API Key · 仅回环地址可留空<input type="password" autocomplete="new-password" id="key"></label>
+<p id="info" role="alert"></p><button disabled>允许此页面使用</button>
+</form>
+<script>
+const by=id=>document.getElementById(id)
+window.onmessage=e=>{
+  if(!window.opener || e.source!==window.opener || e.data!=='qc-speech' || !e.ports[0] || window.top!==window)return
+  window.onmessage=null
+  const origin=e.origin==='file://'?'null':e.origin,port=e.ports[0]
+  by('source').textContent=origin==='null'?'来源无法验证，请核对本地文件':'请求来源　'+origin
+  document.querySelector('button').disabled=false
+  document.querySelector('form').onsubmit=async ev=>{
+    ev.preventDefault()
+    try{
+      const resp=await fetch('/api/profile',{method:'POST',headers:{'Content-Type':'application/json'},redirect:'error',
+        body:JSON.stringify({origin,url:by('api').value.trim(),model:by('model').value.trim(),key:by('key').value.trim()})})
+      const profile=await resp.json()
+      if(!resp.ok)throw Error(profile.error)
+      by('key').value=''
+      port.postMessage(profile)
+      by('info').textContent='已授权，返回编辑页确认发送。'
+      document.querySelector('button').disabled=true
+    }catch(err){by('info').textContent=err.message}
+  }
+}
+window.opener?.postMessage('qc-speech-ready','*')
+</script></html>

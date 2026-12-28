@@ -60,10 +60,10 @@ async function audioSection(reader, clip, check) {
   return result
 }
 
-async function mixAudio(check, from=0, to=duration()) {
-  const clips = project.clips.filter((c) => {
+async function mixAudio(check, from=0, to=duration(), include=()=>true, original=null) {
+  const clips = original?[{...original,detached:false,volume:100,gainDb:0,fadeIn:0,fadeOut:0}]:project.clips.filter((c) => {
     const m = source(c), track = project.tracks[c.track]
-    return c.start<to && end(c)>from && !c.detached && !track.hidden && !track.mute && c.volume > 0 && m?.file && m.kind !== 'image'
+    return include(c) && c.start<to && end(c)>from && !c.detached && !track.hidden && !track.mute && c.volume > 0 && m?.file && m.kind !== 'image'
   })
   if (!clips.length) return
   const ctx = new OfflineAudioContext(2, Math.ceil(round(to-from) * sampleRate), sampleRate)
@@ -272,6 +272,7 @@ async function renderVideo(options, check, progress) {
   surface.width = width
   surface.height = height
   const mix = await mixAudio(check,from,to)
+  if(mix && options.delivery)sound.amplify(mix,options.delivery.m.gain)
   check()
   const audio = mix && await audioConfig(webm)
   if (mix && !audio) throw Error('当前浏览器不支持所需的音频编码，请更换格式或浏览器。')
@@ -426,10 +427,18 @@ async function startExport(options, name) {
       $('#status').textContent = '正在合成画面 · ' + Math.floor(value * 100) + '%'
     })
     check()
+    let report=''
+    if(hasAudio && options.verify){
+      $('#status').textContent='正在回读成片，检查响度…'
+      try{report=await sound.verify(blob,check,options.delivery?.limit??-1)}
+      catch{report='无法回读成片响度，请单独检查音轨'}
+      check()
+    }
+    if(options.delivery)sound.clearDelivery()
     download(blob, name)
     modal(
       '导出完成',
-      `<p>${esc(name)}.${blob.type.split('/')[1]} · ${(blob.size / 1048576).toFixed(1)} MB</p><p>${hasAudio ? '已写入音轨' : '本次导出没有音轨，请检查素材、轨道静音和片段音量。'}</p><p>已开始下载，可在浏览器的下载列表中查看。</p><div class="actions"><button class="secondary">再次下载</button><button class="primary">完成</button></div>`,
+      `<p>${esc(name)}.${blob.type.split('/')[1]} · ${(blob.size / 1048576).toFixed(1)} MB</p><p>${hasAudio ? '已写入音轨' : '本次导出没有音轨，请检查素材、轨道静音和片段音量。'}</p><p>${esc(report)}</p><p>已开始下载，可在浏览器的下载列表中查看。</p><div class="actions"><button class="secondary">再次下载</button><button class="primary">完成</button></div>`,
     )
     $('.actions .secondary').onclick = () => download(blob, name)
     $('.actions .primary').onclick = () => dialog.close()
@@ -464,6 +473,8 @@ function exportDialog() {
     <label>视频码率<select id="bitrateMode">${choices([['auto','推荐'],['low','低'],['medium','中'],['high','高'],['custom','自定义']],'auto')}</select></label>
     <label>编码加速<select id="acceleration">${choices([['no-preference','自动'],['prefer-hardware','硬件优先'],['prefer-software','软件优先']],'no-preference')}</select></label>
     <label id="customBitrate" hidden class="wide">目标码率（Mbps）<input type="number" id="mbps" min="0.1" max="300" step="0.1" value="10"></label>
+    <label class="wide" id="normDelivery" hidden><select id="useNorm"><option>应用已分析的混音增益</option><option>保留原混音</option></select></label>
+    <label class="wide">成片响度检查<select id="verifyMix"><option>应用增益时回读</option><option>始终回读</option></select></label>
     <div id="exportInfo" class="formatNote" aria-live="polite"></div>
     </div><p class="hint">视频在本机合成。隐藏轨道不参与导出，静音轨道不输出声音。</p>`,
     '开始导出', () => {
@@ -544,15 +555,20 @@ function exportDialog() {
     const bounds = $('#outputRange')?.value==='range' ? range : null
     const fileMB = (c.bitrate + (audio?.bitrate || 0))*(bounds ? bounds[1]-bounds[0] : duration())/8e6
     const estimated = fileMB >= 1000 ? (fileMB/1000).toFixed(2)+' GB' : fileMB.toFixed(1)+' MB'
-    const sound = audio ? (audio.codec === 'opus' ? 'Opus' : 'AAC') : '无可用音频编码器'
+    const audioName = audio ? (audio.codec === 'opus' ? 'Opus' : 'AAC') : '无可用音频编码器'
     const lines = [size.join(' × ') + '  ·  ' + fps + ' fps  ·  ' + c.bitrate/1e6 + ' Mbps  ·  约 ' + estimated,
-      c.label + '  ·  ' + sound + '  ·  ' + (row[1] ? '本机支持硬件优先' : '未检测到硬件编码支持')]
+      c.label + '  ·  ' + audioName + '  ·  ' + (row[1] ? '本机支持硬件优先' : '未检测到硬件编码支持')]
     if (!validSize(size,project.ratio)) lines.push('导出比例与工程不同，保留原构图并补黑边。')
     if (fps !== project.fps) lines.push('将按导出帧率重新采样，工程帧率不变。')
     if (fileMB > 1000) lines.push('成片较大，导出需要充足内存。可降低码率或分段导出。')
     if (!audio) lines.push('若有声音，请切换格式或浏览器。')
+    const plan=sound.match(bounds)
+    $('#normDelivery').hidden=!plan
+    const delivery=plan&&!$('#useNorm').selectedIndex?plan:null
+    if(delivery)lines.push('混音增益 '+delivery.m.gain.toFixed(2)+' dB · 导出后复测')
+    else if(sound.pending())lines.push('没有应用增益，请确认范围、音量与分析时一致。')
     message(lines.join('\n'))
-    options = {...c, acceleration:accel.value, range:bounds}
+    options = {...c, acceleration:accel.value, range:bounds,delivery,verify:!!delivery||project.clips.some(c=>c.gainDb)||!!$('#verifyMix').selectedIndex}
     submit.disabled = false
   }
   form.oninput = update

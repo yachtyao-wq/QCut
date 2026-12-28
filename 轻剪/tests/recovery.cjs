@@ -1,0 +1,67 @@
+// Managed recording survives page closure. Existing imports must not be repeated.
+const assert=require('node:assert/strict')
+const {chromium}=require('playwright')
+const path=require('node:path')
+const root=path.resolve(__dirname,'..')
+async function run(){
+  const browser=await chromium.launch({channel:'chrome'})
+  try{
+    const context=await browser.newContext()
+    const p=await context.newPage()
+    p.setDefaultTimeout(7000)
+    let closed=false,count=1,token
+    const folder='20261227-204150-abcdef',errs=[]
+    p.on('pageerror',e=>errs.push(e.message))
+    const endAt=new Date(2026,11,27,20,41,56).getTime()
+    await context.route('http://localhost:19372/**',async r=>{
+      if(r.request().url().endsWith('/'))return r.fulfill({path:path.join(root,'央视频轻剪.html'),contentType:'text/html'})
+      if(!r.request().url().endsWith('api/live'))return r.abort()
+      const d=r.request().postDataJSON()
+      if(d.action==='check')return r.fulfill({json:{available:true,maxSegmentSeconds:3600,recovery:true}})
+      if(d.action==='start'){token=d.session;assert.equal(d.managed,30)}
+      assert.equal(token,d.session)
+      if(d.action==='stop')closed=true
+      if(d.action==='segment')return r.fulfill({path:path.join(root,'assets/cliff.mp4'),
+        headers:{'X-QJ-Name':(d.index?'20261227-204240-bbcdef':folder)+'-000000.mp4','X-QJ-Time':String(endAt+51000*d.index)}})
+      return r.fulfill({json:{closed,count,folder,takeFolder:folder,managed:30,elapsed:7}})
+    })
+    await p.goto('http://localhost:19372/')
+    await p.click('#newProject')
+    await p.uncheck('#alsoFile')
+    await p.click('dialog .primary')
+    await p.waitForFunction(()=>!!project&&!busy)
+    await p.click('#liveOpen')
+    await p.fill('#streamURL','rtmp://example.invalid/live/1')
+    await p.selectOption('#hostLimit','30')
+    await p.selectOption('#liveGap','preserve')
+    await p.click('dialog .primary')
+    await p.waitForFunction(()=>project.assetIds.length===1&&!saving)
+    await p.evaluate(()=>persist())
+    await p.reload()
+    assert(!closed)
+    await p.click('#recent .resume')
+    await p.waitForFunction(()=>!!project&&!busy)
+    count=2
+    await p.click('#liveOpen')
+    await p.click('#recoverTake')
+    await p.waitForFunction(()=>project.assetIds.length===2)
+    assert(await p.evaluate(()=>project.marks.at(-1).name.includes('断流')))
+    assert(await p.evaluate(()=>Math.abs(laneClips(0)[1].start-51)<.1))
+    await p.click('#liveStop')
+    await p.waitForFunction(()=>!liveCapture.active)
+    assert(closed)
+    await p.click('#liveOpen')
+    await p.click('#recoverTake')
+    await p.waitForFunction(()=>!liveCapture.active&&!dialog.open)
+    assert.equal(await p.evaluate(()=>project.assetIds.length),2)
+    await p.fill('#assetSearch','20:41:52')
+    assert.equal(await p.locator('.asset').count(),1)
+    await p.fill('#assetSearch','20:42:05')
+    assert.match(await p.textContent('#lib .empty'),/断流/)
+    const saved=await p.evaluate(()=>manifest(project))
+    assert(!saved.includes(token)&&!saved.includes('example.invalid'))
+    assert.deepEqual(errs,[])
+    console.log('托管录制、重开接管、断流标记、重复恢复与现场时间搜索通过')
+  }finally{await browser.close()}
+}
+run().catch(e=>{console.error(e);process.exitCode=1})

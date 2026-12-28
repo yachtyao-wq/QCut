@@ -15,7 +15,7 @@ mac = downloads / 'qcut-macos.pkg'
 
 
 def check_service(resources):
-    for name in ['server.py', 'recorder.py', 'pair.html']:
+    for name in ['server.py', 'recorder.py', 'pair.html', 'speech.py', 'speech.html', 'monitor.html']:
         assert (resources/'service'/name).read_bytes() == (root/name).read_bytes()
     assert (resources/'licenses/SOURCES.txt').is_file()
 

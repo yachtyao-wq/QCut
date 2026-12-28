@@ -150,7 +150,7 @@ const waveforms = (() => {
         }
       }
       const key = [m.id,state.version,state.failed,begin,width,height,pixels,ratio,c.offset,c.speed,
-        c.len,c.fadeIn,c.fadeOut,c.volume,project.tracks[c.track].mute].join()
+        c.len,c.fadeIn,c.fadeOut,c.volume,c.gainDb,project.tracks[c.track].mute].join()
       if (node.dataset.view === key) continue
       node.dataset.view = key
       node.dataset.state = state.failed ? 'error' : loading ? 'loading' : 'ready'

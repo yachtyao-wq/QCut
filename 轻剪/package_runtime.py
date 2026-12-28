@@ -12,7 +12,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 from PIL import Image
 
-VERSION = '2.0.0'
+VERSION = '2.1.0'
 SRC = Path(__file__).resolve().parent / 'installer'
 
 
@@ -66,7 +66,7 @@ def payload(root, windows):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data.encode() if isinstance(data, str) else data)
         path.chmod(0o755 if execute else 0o644)
-    for name in ('server.py', 'recorder.py', 'pair.html'):
+    for name in ('server.py', 'recorder.py', 'pair.html', 'speech.py', 'speech.html', 'monitor.html'):
         add('service/'+name, (ROOT/name).read_bytes())
     seed = CACHE / ('qcut-windows-x64.zip' if windows else 'qcut-macos.zip')
     if seed.is_file() and digest(seed) == SEEDS[seed.name]:
@@ -196,7 +196,7 @@ def mac(tmp):
     resources = tmp/'pages'
     resources.mkdir()
     for tag, text in [
-        ('welcome','安装 QCut Recorder 到“应用程序”，用于央视频轻剪本机拉流录制。包含 Python 和 FFmpeg。安装完成后会尝试为当前登录用户启动服务。\n\n升级前请停止录制，等待分段导入完成，再退出旧服务。不会删除工程和录制文件。'),
+        ('welcome','安装 QCut Recorder 到“应用程序”，用于央视频轻剪本机拉流录制与自动字幕。包含 Python 和 FFmpeg。安装完成后会尝试为当前登录用户启动服务。\n\n升级前请停止录制，等待分段导入完成，再退出旧服务。不会删除工程和录制文件。'),
         ('conclusion','请返回央视频轻剪，点击“开始录制”或“重试连接”，核对网站来源后允许连接。\n\n若菜单栏未显示“轻剪”，请在“应用程序”中打开 QCut Recorder。结束录制后可从“轻剪”菜单退出服务。')]:
         (resources/(tag+'.txt')).write_text(text,encoding='utf-8-sig')
         ET.SubElement(dist,tag,file=tag+'.txt', **{'mime-type':'text/plain'})

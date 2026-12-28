@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>央视频轻剪 · 本机录制状态</title>
+<style>body{color:#f2f2f4;background:#1e2025;font:15px/1.6 system-ui;max-width:580px;margin:36px auto;padding:14px}button{padding:9px 16px;background:#ff9f99;border:0;border-radius:6px}pre{white-space:pre-wrap;color:#41e2c9}</style>
+<h2>本机录制状态</h2><pre>正在连接…</pre><button hidden>停止本机录制</button>
+<script>
+const btn=document.querySelector('button'),out=document.querySelector('pre')
+let timer
+async function update(stop=false){
+ clearTimeout(timer)
+ try{
+  const response=await fetch('/api/monitor',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({stop})})
+  if(!response.ok)throw Error()
+  const info=await response.json()
+  btn.hidden=!info.active
+  out.textContent=info.active?[(info.managed?'托管 '+info.managed+' 分钟':'随网页录制')+' · 已录 '+info.elapsed+' 秒 · '+info.count+' 段',...info.events].join(String.fromCharCode(10)):'本机未在录制'
+ }catch{out.textContent='无法确认录制状态，请检查服务'}
+ timer=setTimeout(update,2000)
+}
+btn.onclick=()=>{if(confirm('结束当前本机录制？'))update(true)}
+update()
+</script></html>

@@ -1,5 +1,7 @@
 """Loopback RTMP recorder. Only finalized segments are visible to the editor."""
 import atexit
+import json
+import hashlib
 import os
 import re
 import secrets
@@ -69,93 +71,218 @@ def arguments(exe, url, seconds, transcode, prefix):
                    prefix + '-%06d.mp4']
 
 
+def session_digest(session):
+    return hashlib.sha256(session.encode('ascii')).hexdigest()
+
+
 class Recording:
+    backoff = (2, 5, 10, 20, 30)
+
     def __init__(self, session, data):
         exe = ffmpeg_path()
         if not exe:
             raise ValueError('找不到 FFmpeg，请先安装 FFmpeg 或设置 QJ_FFMPEG。')
         self.session = session
-        prefix = datetime.now().strftime('%Y%m%d-%H%M%S') + '-' + secrets.token_hex(3)
-        self.folder = ROOT / prefix
-        command = arguments(exe, data.get('url'), data.get('seconds'), data.get('transcode') is True, prefix)
-        # FFmpeg only reports a segment after the next keyframe and MP4 close.
-        self.first_segment_timeout = data['seconds'] + 45
+        self.prefix = self.new_prefix()
+        self.folder = ROOT / self.prefix
+        self.seconds = data.get('seconds')
+        self.command = arguments(exe, data.get('url'), self.seconds, data.get('transcode') is True, self.prefix)
+        self.managed = data.get('managed', 0)
+        if type(self.managed) is not int or not 0 <= self.managed <= 720:
+            raise ValueError('本机托管时长须为 1 至 720 分钟')
         self.folder.mkdir(mode=0o700, parents=True, exist_ok=False)
         if shutil.disk_usage(self.folder).free < 512 * 1024**2:
             raise ValueError('可用磁盘空间低于 512 MB，请清理后再录制')
         self.files = []
+        self.events = []
         self.error = ''
         self.closed = False
-        self.stop_at = None
+        self.retry_at = self.stop_at = self.timeout_at = self.lost_at = None
+        self.failures = self.batch = self.total_bytes = 0
+        self.remaining = None
+        self.wake = threading.Event()
         self.heartbeat = self.start = time.monotonic()
-        self.proc = subprocess.Popen(command, cwd=self.folder,
-                                     stdin=subprocess.PIPE if os.name == 'nt' else subprocess.DEVNULL,
-                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                     start_new_session=(os.name == 'posix'))
+        self.record({'session':session_digest(session)})
+        self.launch()
         threading.Thread(target=self.read, daemon=True).start()
         threading.Thread(target=self.watch, daemon=True).start()
 
+    @staticmethod
+    def new_prefix():
+        return datetime.now().strftime('%Y%m%d-%H%M%S') + '-' + secrets.token_hex(3)
+
+    def record(self, item):
+        with (self.folder/'segments.jsonl').open('a',encoding='utf-8') as journal:
+            journal.write(json.dumps(item)+'\n')
+            journal.flush()
+            os.fsync(journal.fileno())
+
+    def event(self, text):
+        self.events = (self.events + [datetime.now().strftime('%H:%M:%S') + ' ' + text])[-20:]
+
+    def launch(self):
+        # New prefix per reconnect prevents overwrite and accidental timeline joining.
+        self.prefix = self.new_prefix() if self.batch else self.prefix
+        self.last_data = time.monotonic()
+        self.timeout_at = self.retry_at = None
+        self.proc = subprocess.Popen(self.command[:-1]+[self.prefix+'-%06d.mp4'], cwd=self.folder,
+                                     stdin=subprocess.PIPE if os.name == 'nt' else subprocess.DEVNULL,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     start_new_session=(os.name == 'posix'))
+        self.batch += 1
+
     def read(self):
-        # The segment muxer writes a line only after closing the MP4 trailer.
-        try:
+        while True:
+            rejected = threading.Event()
+            def diagnostics(stream):
+                with stream:
+                    for line in stream:
+                        if re.search(rb'\b(401|403)\b|unauthorized|authentication failed|access denied|forbidden',line,re.I):
+                            rejected.set()
+            reader=threading.Thread(target=diagnostics, args=(self.proc.stderr,), daemon=True)
+            reader.start()
             with self.proc.stdout as stream:
                 for line in stream:
-                    name = line.decode('ascii', 'ignore').strip()
-                    if not re.fullmatch(re.escape(self.folder.name) + r'-\d{6,}\.mp4', name):
+                    name = line.decode('ascii','ignore').strip()
+                    if not re.fullmatch(re.escape(self.prefix)+r'-\d{6,}\.mp4',name):
                         continue
                     path = self.folder / name
-                    if path.is_file() and path.stat().st_size > 512:
-                        with LOCK:
-                            self.files.append(path)
-        finally:
-            self.proc.wait()
-            with LOCK:
-                if not self.stop_at:
-                    self.error = ('直播连接已断开，已录制的片段仍可使用。' if self.files else
-                                  '未收到有效视频。请检查地址、网络和直播状态，或改用兼容转码。')
-                self.closed = True
-                if not self.files:
                     try:
-                        self.folder.rmdir()
+                        size = path.stat().st_size
+                        if size <= 512:
+                            continue
+                        with LOCK:
+                            self.record({'name':name,'size':size,'batch':self.batch})
+                            self.files.append(path)
+                            self.total_bytes += size
+                            self.last_data = time.monotonic()
+                            if self.lost_at is not None:
+                                self.event('重新收到完整分段')
+                            self.failures = 0
+                            self.lost_at = None
                     except OSError:
-                        pass
+                        with LOCK:
+                            self.stop('分段登记失败，请检查磁盘及本机原件。')
+            self.proc.wait()
+            reader.join(timeout=1)
+            with LOCK:
+                if rejected.is_set() and not self.stop_at:
+                    self.stop('直播源拒绝访问，请更新地址或重新授权。')
+                if self.stop_at:
+                    self.closed = True
+                    return
+                now = time.monotonic()
+                self.lost_at = self.lost_at or now
+                wait = self.backoff[min(self.failures,len(self.backoff)-1)]
+                self.failures += 1
+                self.retry_at = now+wait
+                self.event('直播源中断，%d 秒后重试' % wait)
+                self.wake.clear()
+            self.wake.wait(wait)
+            with LOCK:
+                if self.stop_at or time.monotonic()-self.lost_at >= 300:
+                    if not self.stop_at:
+                        self.stop('重连已达 5 分钟，请检查直播源后手动重新录制。')
+                    self.closed = True
+                    return
+                try:
+                    self.launch()
+                except OSError:
+                    self.error = '无法重新启动 FFmpeg，请检查本机服务。'
+                    self.closed = True
+                    return
+
+    def interrupt(self):
+        if self.proc.poll() is None:
+            try:
+                if os.name == 'nt':
+                    self.proc.stdin.write(b'q\n')
+                    self.proc.stdin.flush()
+                else:
+                    self.proc.send_signal(signal.SIGINT)
+            except OSError:
+                pass
 
     def stop(self, reason=''):
         if self.stop_at or self.closed:
             return
         self.stop_at = time.monotonic()
         self.error = reason
-        if self.proc.poll() is None:
-            if os.name == 'nt':
-                # TerminateProcess skips the final MP4 trailer. Ask FFmpeg to finish first.
-                try:
-                    self.proc.stdin.write(b'q\n')
-                    self.proc.stdin.flush()
-                except OSError:
-                    pass
-            else:
-                self.proc.send_signal(signal.SIGINT)
+        self.wake.set()
+        self.interrupt()
 
     def watch(self):
-        while self.proc.poll() is None:
+        while not self.closed:
             time.sleep(1)
             with LOCK:
                 now = time.monotonic()
                 if self.stop_at:
-                    if now - self.stop_at > 10 and self.proc.poll() is None:
+                    if now-self.stop_at > 10 and self.proc.poll() is None:
                         self.error = '录制进程无响应，末段可能不完整。'
                         self.proc.kill()
-                elif now - self.heartbeat > 120:
+                    continue
+                if self.managed and now-self.start >= self.managed*60:
+                    self.stop('已达到本机托管时限。')
+                elif not self.managed and now-self.heartbeat > 120:
                     self.stop('编辑器连接超时，已停止录制。')
-                elif not self.files and now - self.start > self.first_segment_timeout:
-                    self.stop('等待首段超时，请检查直播源或使用兼容转码。')
-                else:
-                    try:
-                        if shutil.disk_usage(self.folder).free < 512 * 1024**2:
-                            self.stop('磁盘空间不足，已停止录制。')
-                    except OSError:
-                        self.stop('录制目录不可用，已停止录制。')
+                elif self.lost_at and now-self.lost_at>=300 and now-self.last_data>self.seconds+10:
+                    self.stop('重连超时，请检查直播地址与网络。')
+                elif self.timeout_at:
+                    if now-self.timeout_at>10 and self.proc.poll() is None:
+                        self.proc.kill()
+                elif not self.retry_at and now-self.last_data > self.seconds+45:
+                    self.timeout_at=now
+                    self.event('分段等待超时')
+                    self.interrupt()
+                try:
+                    free=shutil.disk_usage(self.folder).free-512*1024**2
+                    if free<0:
+                        self.stop('磁盘空间不足，已停止录制。')
+                    elif self.total_bytes:
+                        self.remaining=int(free*(now-self.start)/self.total_bytes/60)
+                except OSError:
+                    self.stop('录制目录不可用，已停止录制。')
 
+
+def recover(session, folder):
+    """Read only journaled files. A partial trailer is never imported on restart."""
+    if not isinstance(folder,str) or not re.fullmatch(r'\d{8}-\d{6}-[0-9a-f]{6}',folder):
+        raise ValueError('场次无效')
+    path = ROOT/folder
+    if path.is_symlink() or not (path/'segments.jsonl').is_file():
+        raise ValueError('未找到该场次的本机清单')
+    files=[]
+    with (path/'segments.jsonl').open(encoding='utf-8') as log:
+        if json.loads(log.readline()).get('session')!=session_digest(session):
+            raise ValueError('场次授权不匹配')
+        for line in log:
+            if not line.endswith('\n'):
+                break
+            row=json.loads(line)
+            name=row.get('name','')
+            if not re.fullmatch(r'\d{8}-\d{6}-[0-9a-f]{6}-\d{6,}\.mp4',name):
+                raise ValueError('分段清单格式错误')
+            item=path/name
+            if item.is_symlink() or not item.is_file() or item.stat().st_size!=row.get('size'):
+                raise ValueError('录制分段已移动或大小不符，请检查原件。')
+            files.append(item)
+    return path,files
+
+
+def select_segment(files,index):
+    if type(index) is not int or not 0<=index<len(files):
+        raise ValueError('分段尚未就绪')
+    return files[index]
+
+
+def monitor(stop=False):
+    with LOCK:
+        if not current or current.closed:
+            return {'active':False}
+        if stop:
+            current.stop()
+        return {'active':True,'count':len(current.files),'managed':current.managed,
+                'elapsed':int(time.monotonic()-current.start),'events':current.events}
 
 def ffmpeg_ready():
     exe = ffmpeg_path()
@@ -173,7 +300,7 @@ def dispatch(data):
     action = data.get('action')
     if action == 'check':
         return {'available': ffmpeg_ready(), 'folder': str(ROOT),
-                'maxSegmentSeconds': MAX_SEGMENT_SECONDS}
+                'maxSegmentSeconds': MAX_SEGMENT_SECONDS,'recovery':True}
     session = data.get('session')
     if not isinstance(session, str) or not re.fullmatch('[a-f0-9]{32}', session):
         raise ValueError('无效的录制会话')
@@ -184,18 +311,26 @@ def dispatch(data):
             current = Recording(session, data)
         r = current
         if not r or session != r.session:
-            raise ValueError('录制会话已结束，请从本机录制目录导入已保存的 MP4。')
+            if action not in ('status','segment','stop') or 'folder' not in data:
+                raise ValueError('录制会话已结束，请从本机录制目录导入已保存的 MP4。')
+            folder, files = recover(session,data['folder'])
+            if action=='segment':
+                return select_segment(files,data.get('index'))
+            return {'folder':str(folder),'count':len(files),'closed':True,'elapsed':0,'events':['从本机清单找回已封装分段']}
         r.heartbeat = time.monotonic()
         if action == 'stop':
             r.stop()
         elif action == 'segment':
-            i = data.get('index')
-            if type(i) is not int or not 0 <= i < len(r.files):
-                raise ValueError('分段尚未就绪')
-            return r.files[i]
+            return select_segment(r.files,data.get('index'))
+        elif action=='retry':
+            if r.retry_at and not r.stop_at:
+                r.wake.set()
         elif action not in ('start', 'status'):
             raise ValueError('请求无效')
         return {'folder':str(r.folder), 'count':len(r.files), 'closed':r.closed,
+                'retry':max(0,int(r.retry_at-time.monotonic()+1)) if r.retry_at and not r.stop_at else 0,
+                'reconnecting':bool(r.lost_at and not r.stop_at),'remaining':r.remaining,
+                'managed':r.managed,'events':r.events,'takeFolder':r.folder.name,
                 'stopping':bool(r.stop_at), 'error':r.error, 'elapsed':int(time.monotonic()-r.start)}
 
 
