@@ -74,6 +74,19 @@ async function run() {
     await p.waitForSelector('#asrCheck:enabled')
     assert.match(await p.innerText('#asrService'),/Whisper Small/)
     assert.equal(await p.inputValue('#asrPrompt'),'保持输入')
+    let testOk=true
+    await p.route(base+'/api/speech',route=>route.fulfill({
+      status:testOk?200:400,headers:{'Access-Control-Allow-Origin':'*'},
+      json:testOk?{segments:[],text:''}:{error:'本地模型正在识别，请稍后重试'}
+    }))
+    for(testOk of [true,false]){
+      await p.click('#asrCheck')
+      await p.waitForSelector('#asrTestResult[open]')
+      assert.match(await p.innerText('#asrTestTitle'),testOk?/测试成功/:/测试失败/)
+      assert.match(await p.innerText('#asrTestMessage'),testOk?/本机模型运行正常/:/稍后重试/)
+      await p.click('#asrTestResult button')
+      assert.equal(await p.inputValue('#asrPrompt'),'保持输入')
+    }
     modelReady=false
     await p.click('#asrOffline')
     await p.waitForSelector('#asrInstall[open]')

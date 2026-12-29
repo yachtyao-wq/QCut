@@ -141,6 +141,18 @@ async function run(){
     await p.click('#cloudSave')
     assert.equal(calls,0)
     assert.equal(await p.inputValue('#cloudKey'),'')
+    for(const ok of [true,false]){
+      if(!ok)await p.route('https://dashscope.aliyuncs.com/**',route=>route.fulfill({
+        status:401,headers:{'access-control-allow-origin':'*'},json:{error:'invalid'}
+      }),{times:1})
+      p.once('dialog',d=>d.accept())
+      await p.click('#asrCheck')
+      await p.waitForSelector('#asrTestResult[open]')
+      assert.match(await p.innerText('#asrTestTitle'),ok?/测试成功/:/测试失败/)
+      assert.match(await p.innerText('#asrTestMessage'),ok?/接口连通/:/鉴权失败/)
+      await p.click('#asrTestResult button')
+    }
+    calls=0
     await p.click('#asrRun')
     await p.waitForFunction(()=>!$('#asrReview').hidden)
     assert.equal(calls,1)

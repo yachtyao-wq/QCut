@@ -2023,6 +2023,8 @@ dialog:has(#liveSummary) { width:min(530px,95vw) }
 #asrCloud #cloudHelp, #asr #asrStatus:not(:empty) { display: block }
 
 #asrInstall { width: min(440px, 94vw) }
+#asrTestTitle.success { color: var(--mint) }
+#asrTestTitle.failure { color: #ff8383 }
 #asrInstallReason { color: #ff8383; font-size: 14px; font-weight: 600 }
 #asrDownloads { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 }
 #asrDownloads a {

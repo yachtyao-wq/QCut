@@ -236,6 +236,21 @@ const transcription=(()=>{
     if(!resp.ok)throw Error(data.error||'请更新本机服务')
     return data
   }
+  function testResult(ok,message){
+    const result=document.createElement('dialog')
+    result.id='asrTestResult'
+    result.setAttribute('role','alertdialog')
+    result.setAttribute('aria-labelledby','asrTestTitle')
+    result.setAttribute('aria-describedby','asrTestMessage')
+    result.innerHTML=`<h2 id="asrTestTitle" class="${ok?'success':'failure'}">1 秒测试音 · ${ok?'测试成功':'测试失败'}</h2>
+      <p id="asrTestMessage"></p>
+      <div class="row actions"><button class="primary" autofocus>知道了</button></div>`
+    result.querySelector('p').textContent=message
+    result.querySelector('button').onclick=()=>result.close()
+    result.onclose=()=>result.remove()
+    document.body.append(result)
+    result.showModal()
+  }
   function installPrompt(message,retry){
     const prompt=document.createElement('dialog')
     prompt.id='asrInstall'
@@ -352,14 +367,27 @@ const transcription=(()=>{
       if(!service.offline&&!confirm('向 '+service.host+' 发送一秒本机合成测试音？不含工程音频，服务商可能收费。'))return
       const btn=e.currentTarget
       btn.disabled=true
+      btn.textContent='正在测试…'
+      let ok=false,message
       try{
         const buf=new AudioBuffer({length:16000,sampleRate:16000,numberOfChannels:1})
         const data=buf.getChannelData(0)
         for(let i=0;i<data.length;i++)data[i]=.06*Math.sin(i*Math.PI/20)
-        const response=await send(await wav(buf),'zh','',undefined,service)
-        status.textContent=service.offline?'本机模型运行正常，测试音未使用工程素材。':response.segments?.length?'接口连通，已收到时间戳':'接口连通，测试音未返回分句。请用短语音验证时间戳。'
-      }catch(err){status.textContent=err.message}
-      finally{btn.disabled=!!controller||!profile}
+        const response=await send(await wav(buf),'zh','',AbortSignal.timeout(100000),service)
+        if(!response||response.error||(!Array.isArray(response.segments)&&typeof response.text!=='string'))
+          throw Error('未收到有效的识别结果，请检查服务配置。')
+        message=service.offline?'本机模型运行正常，测试音未使用工程素材。':response.segments?.length?'接口连通，已收到时间戳。':'接口连通，测试音未返回分句。请用短语音验证时间戳。'
+        ok=true
+      }catch(err){
+        message=err.name==='TimeoutError'?'测试超时，请检查服务状态后重试。':
+          service.offline&&err instanceof TypeError?'无法连接本机服务，请启动 QCut Recorder 后重新授权。':
+          err.message||'未收到识别结果，请检查服务后重试。'
+      }finally{
+        btn.textContent='发送 1 秒测试音'
+        btn.disabled=!!controller||!profile
+      }
+      if(status.isConnected&&dialog.open&&!controller)status.textContent=message
+      testResult(ok,message)
     }
     for(const el of $$('#asrRange,#asrSource,#asrLanguage,#asrPrompt'))el.oninput=()=>{
       if($('#asrSource').value==='raw')$('#asrRange').value=String(ranges.findIndex(r=>r[0]==='所选片段时段'))
