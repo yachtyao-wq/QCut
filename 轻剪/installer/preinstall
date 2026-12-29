@@ -1,6 +1,67 @@
 #!/bin/sh
-if [ "$3" = / ] && /usr/bin/pgrep -x "QCut Recorder" >/dev/null; then
-    echo "请先从菜单栏退出 QCut Recorder 再更新。"
-    exit 1
-fi
-exit 0
+# Only upgrade the running system. Never match a process by name or port alone.
+[ "$3" = / ] || exit 0
+app='/Applications/QCut Recorder.app/Contents'
+launcher="$app/MacOS/QCut Recorder"
+runtime="$app/Resources/runtime"
+export LC_ALL=C
+
+# macOS ps comm gives the executable path, without user-supplied arguments.
+scan() {
+    processes=$(/bin/ps -axww -o pid=,comm=) || exit 1
+    matches=$(printf '%s\n' "$processes" | /usr/bin/awk -v app="$launcher" -v root="$runtime/" '
+        {
+            pid = $1
+            sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "")
+            if ($0 == app) print "app", pid
+            if (index($0,root) != 1) next
+            path = substr($0,length(root)+1)
+            if (path ~ /^(aarch64|x86_64)\/bin\/python3[.]14$/) print "server", pid
+            if (path ~ /^(aarch64|x86_64)\/(ffmpeg|whisper-cli)$/) print "busy", pid
+        }') || exit 1
+    case "$matches" in
+        *busy*) echo '轻剪正在录制或识别字幕。请等待任务结束后重新安装。' >&2; exit 1 ;;
+    esac
+}
+
+scan
+[ -n "$matches" ] || exit 0
+# 2.0 has no monitor. Newer versions can also be between FFmpeg reconnects.
+case "$matches" in
+    *server*)
+        if [ -f "$app/Resources/service/monitor.html" ]; then
+            active=$(/usr/bin/curl -q -fsS --noproxy '*' --max-time 3 --max-filesize 65536 \
+                -H 'Origin: http://127.0.0.1:19372' -H 'Content-Type: application/json' \
+                -d '{}' http://127.0.0.1:19372/api/monitor | /usr/bin/plutil -extract active raw -o - -)
+            if [ "$active" != false ]; then
+                echo '轻剪正在录制或无法确认状态。请检查菜单栏中的录制状态再更新。' >&2
+                exit 1
+            fi
+        fi ;;
+esac
+
+# Stop the launcher first to avoid its unexpected-server-exit alert. Older
+# launchers may leave Python running. SIGTERM lets server.py close its socket.
+for role in app server; do
+    scan
+    for pid in $(printf '%s\n' "$matches" | /usr/bin/awk -v role="$role" '$1 == role { print $2 }'); do
+        path=$(/bin/ps -ww -p "$pid" -o comm=) || continue
+        case "$role:$path" in
+            "app:$launcher"|"server:$runtime/aarch64/bin/python3.14"|"server:$runtime/x86_64/bin/python3.14")
+                echo "正在停止轻剪旧服务 ($role $pid)"
+                /bin/kill -TERM "$pid" 2>/dev/null || true ;;
+        esac
+    done
+done
+# Do not replace a live installation or forcibly kill an unresponsive service.
+attempt=0
+while [ "$attempt" -lt 15 ]; do
+    scan
+    [ -n "$matches" ] || exit 0
+    /bin/sleep 1
+    attempt=$((attempt + 1))
+done
+scan
+[ -z "$matches" ] && exit 0
+echo '轻剪旧服务未能退出。请从菜单栏退出轻剪后重新安装。' >&2
+exit 1

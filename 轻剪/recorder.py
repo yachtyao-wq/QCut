@@ -128,6 +128,7 @@ class Recording:
         self.proc = subprocess.Popen(self.command[:-1]+[self.prefix+'-%06d.mp4'], cwd=self.folder,
                                      stdin=subprocess.PIPE if os.name == 'nt' else subprocess.DEVNULL,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
                                      start_new_session=(os.name == 'posix'))
         self.batch += 1
 
@@ -290,7 +291,8 @@ def ffmpeg_ready():
         return False
     try:
         return subprocess.run([exe, '-version'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, timeout=4).returncode == 0
+                              stderr=subprocess.DEVNULL, timeout=4,
+                              creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
 

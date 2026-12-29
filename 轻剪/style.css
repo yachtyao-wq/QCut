@@ -2022,11 +2022,13 @@ dialog:has(#liveSummary) { width:min(530px,95vw) }
 #asrStatus a { color: var(--mint) }
 #asrCloud #cloudHelp, #asr #asrStatus:not(:empty) { display: block }
 
-#asrDownloads {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
-  background: #1e2026; padding: 10px 12px; border-radius: 6px;
+#asrInstall { width: min(440px, 94vw) }
+#asrInstallReason { color: #ff8383; font-size: 14px; font-weight: 600 }
+#asrDownloads { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 }
+#asrDownloads a {
+  display: flex; flex: 1 0 auto; gap: 7px; justify-content: center; align-items: center;
+  color: var(--mint); text-decoration: none; padding: 11px; border-radius: 6px; background: #1e3334;
 }
-#asrDownloads span { margin-right: auto }
-#asrDownloads a { color: var(--mint); text-decoration: none; padding: 3px 0 }
-#asrDownloads a:is(:hover,:focus-visible) { text-decoration: underline }
+#asrDownloads svg { width: 16px; height: 16px }
+#asrDownloads a:is(:hover,:focus-visible) { background: #244446; text-decoration: underline }
 #asrSetup .qcTools { margin: 2px 0 }

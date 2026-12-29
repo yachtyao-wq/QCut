@@ -3,5 +3,5 @@
 [ "$3" = / ] || exit 0
 uid=$(/usr/bin/stat -f %u /dev/console) || exit 0
 [ "$uid" -ge 501 ] || exit 0
-/usr/bin/launchctl asuser "$uid" /usr/bin/sudo -n -H -u "#$uid" /usr/bin/open -g "/Applications/QCut Recorder.app" || echo "请从应用程序打开 QCut Recorder"
+/bin/launchctl asuser "$uid" /usr/bin/sudo -n -H -u "#$uid" /usr/bin/open -g "/Applications/QCut Recorder.app" || echo "请从应用程序打开 QCut Recorder"
 exit 0

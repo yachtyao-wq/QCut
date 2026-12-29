@@ -176,8 +176,9 @@ const transcription=(()=>{
       if(!r.ok)throw Error()
     }catch{toast('网页已移除配置。本机服务未确认撤销，可退出服务清除授权。')}
   }
-  function configure(show,info,offline=false){
-    const popup=window.open(base+'/speech.html'+(offline?'#offline':''),'_blank','popup,width=520,height=620')
+  function configure(show,info,offline=false,popup){
+    const url=base+'/speech.html'+(offline?'#offline':'')
+    if(!popup||popup.closed)popup=window.open('about:blank','_blank','popup,width=520,height=620')
     if(!popup)return info.textContent='请允许弹窗，启动新版 QCut Recorder 后重试'
     info.textContent=offline?'请在本机窗口点击「允许本地识别」。':'请在本机窗口核对来源并配置。'
     function receive(e){
@@ -197,6 +198,7 @@ const transcription=(()=>{
     }
     window.addEventListener('message',receive)
     dialog.addEventListener('close',()=>{window.removeEventListener('message',receive);popup.close()},{once:true})
+    popup.location.href=url
   }
   // Prefer a quiet break near the end of long requests. Keep the next
   // request anchored to exactly the same time, with no double-counted samples.
@@ -234,17 +236,41 @@ const transcription=(()=>{
     if(!resp.ok)throw Error(data.error||'请更新本机服务')
     return data
   }
+  function installPrompt(message,retry){
+    const prompt=document.createElement('dialog')
+    prompt.id='asrInstall'
+    prompt.setAttribute('role','alertdialog')
+    prompt.setAttribute('aria-labelledby','asrInstallTitle')
+    prompt.setAttribute('aria-describedby','asrInstallReason')
+    prompt.innerHTML=`<h2 id="asrInstallTitle">本地离线识别</h2>
+      <p id="asrInstallReason"></p>
+      <div id="asrDownloads">
+        <a download href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/qcut-windows-x64.exe">${icon('download')}Windows x64 · EXE</a>
+        <a download href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/qcut-macos.pkg">${icon('download')}macOS · PKG</a>
+      </div>
+      <p>已安装？请启动 QCut Recorder，并允许浏览器弹窗和访问本地网络，再重试连接。</p>
+      <div class="row actions"><button class="secondary">返回</button><button class="primary">重试连接</button></div>`
+    prompt.querySelector('#asrInstallReason').textContent=message
+    prompt.querySelector('.secondary').onclick=()=>prompt.close()
+    prompt.querySelector('.primary').onclick=()=>{
+      prompt.close()
+      retry.click()
+    }
+    const dismiss=()=>prompt.close()
+    dialog.addEventListener('close',dismiss,{once:true})
+    prompt.onclose=()=>{
+      dialog.removeEventListener('close',dismiss)
+      prompt.remove()
+    }
+    document.body.append(prompt)
+    prompt.showModal()
+  }
   function open(){
     const io=studio.range(),c=current(),p=project
     const ranges=[...(io?[['入出点区间',io]]:[]),...(c && !isText(c.track)?[['所选片段时段',[c.start,end(c)]]]:[]),['完整时间线',[0,duration()]]]
     const tracks=project.tracks.flatMap((t,i)=>!isText(i)&&!t.hidden&&!t.mute?[[i,trackName(i)]]:[])
     modal('自动字幕',`${direct?cloudSettings():''}<div class="formatGrid" id="asr">
       <div class="wide" id="asrSetup"><div class="qcTools"><button id="asrOffline">本地离线识别</button><button id="asrConfig">${direct?"配置公有云 AI API":"配置 API · 本机窗口"}</button></div>
-      <div id="asrDownloads">
-        <span>录制与离线字幕安装包</span>
-        <a download href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.0/qcut-windows-x64.exe">Windows x64 · EXE</a>
-        <a download href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.0/qcut-macos.pkg">macOS · PKG</a>
-      </div>
       <select id="asrProfiles" aria-label="选择已授权的服务"></select>
       <div class="qcTools"><button id="asrCheck">发送 1 秒测试音</button><button id="asrRevoke">移除配置</button></div>
       <div id="asrService"  class="hint"></div></div>
@@ -281,14 +307,41 @@ const transcription=(()=>{
     }
     $('#asrOffline').onclick=async e=>{
       const btn=e.currentTarget
+      const active=()=>dialog.open&&info.isConnected&&!controller&&!$('#asr').hidden
+      const help=message=>{
+        if(!active())return
+        status.textContent=''
+        installPrompt(message,btn)
+      }
+      let popup
       btn.disabled=true
+      status.textContent='正在连接本机服务…'
       try{
+        if(!await liveCapture.reachable()){
+          if(!active())return
+          try{popup=await liveCapture.wake(active,status)}
+          catch{
+            return help('未连接到本机服务。首次使用请下载并安装 QCut Recorder。')
+          }
+        }
+        if(!active())return
+        status.textContent='已连接本机服务，正在检查离线模型…'
         const check=await fetch(base+'/api/offline-status',{method:'POST',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(3000)})
-        if(!check.ok||!(await check.json()).offline)throw Error()
-        if(dialog.open&&info.isConnected&&!controller&&!$('#asr').hidden)configure(preview,status,true)
-      }catch{
-        status.textContent='未检测到离线模型。请先停止录制并退出旧服务，从上方下载对应系统的安装包，安装并启动 QCut Recorder 后重试。'
-      }finally{btn.disabled=!!controller}
+          .catch(()=>{throw Error('无法读取模型状态。请检查浏览器的本地网络权限，并确认 QCut Recorder 已更新到 2.2 或以上版本。')})
+        if(check.status===404)return help('当前服务不支持离线字幕。请安装 QCut Recorder 2.2 或以上版本。')
+        if(!check.ok)throw Error('模型状态检查失败（HTTP '+check.status+'），请重启轻剪后台服务后重试。')
+        const data=await check.json().catch(()=>null)
+        if(data?.offline===false)return help('离线模型或识别程序不可用。请等录制和分段导入完成后，重新安装 QCut Recorder。')
+        if(data?.offline!==true)throw Error('本机服务返回了未知的模型状态，请检查 QCut Recorder 版本。')
+        if(!active())return
+        configure(preview,status,true,popup)
+        popup=null
+      }catch(err){
+        if(active())status.textContent=err.message
+      }finally{
+        if(popup&&!popup.closed)popup.close()
+        btn.disabled=!!controller
+      }
     }
     if(direct)setupCloud(preview,status)
     else $('#asrConfig').onclick=()=>configure(preview,status)

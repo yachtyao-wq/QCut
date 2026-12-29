@@ -200,6 +200,14 @@ if __name__ == '__main__':
             subprocess.Popen(['/usr/bin/open', '-a', 'Google Chrome', url])
         else:
             webbrowser.open(url)
+    if installed and '--tray' in sys.argv:
+        # Only the Windows tray owns the write end. EOF also covers a crash.
+        def watch_tray():
+            try:
+                sys.stdin.buffer.read(1)
+            finally:
+                server.shutdown()
+        threading.Thread(target=watch_tray, daemon=True).start()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
         server.serve_forever()

@@ -10,9 +10,9 @@ import plistlib
 import shutil
 import tempfile
 import xml.etree.ElementTree as ET
-from PIL import Image
+from PIL import Image, ImageDraw
 
-VERSION = '2.2.0'
+VERSION = '2.2.2'
 SRC = Path(__file__).resolve().parent / 'installer'
 
 
@@ -58,6 +58,8 @@ SEEDS = {
 }
 
 
+SERVICE_FILES = ('server.py', 'recorder.py', 'pair.html', 'speech.py', 'speech.html', 'monitor.html')
+
 def payload(root, windows):
     def add(name, data, execute=False):
         path = root / name
@@ -66,7 +68,7 @@ def payload(root, windows):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data.encode() if isinstance(data, str) else data)
         path.chmod(0o755 if execute else 0o644)
-    for name in ('server.py', 'recorder.py', 'pair.html', 'speech.py', 'speech.html', 'monitor.html'):
+    for name in SERVICE_FILES:
         add('service/'+name, (ROOT/name).read_bytes())
     seed = CACHE / ('qcut-windows-x64.zip' if windows else 'qcut-macos.zip')
     if seed.is_file() and digest(seed) == SEEDS[seed.name]:
@@ -124,12 +126,70 @@ Unmodified upstream executables. Python search path configured for the local ser
 '''+'\n'.join(paths)+'\n')
 
 
+def runtime_files(tmp, data, windows):
+    # Reuse only the verified published runtimes, never old service code.
+    seed = os.getenv('QJ_WIN_SEED' if windows else 'QJ_MAC_SEED')
+    if not seed:
+        payload(data, windows)
+        bundle_asr(data, windows)
+        return
+    seed = Path(seed).resolve()
+    expected = ('f917dc147b3e986de7da5a86a9236f0742b366dbde37bf5842b7789aa9388027' if windows else
+                'b0b5659d90e24d8b63e1d5d55c2aad664a3da82bb972b4ba2efe56d9e8d94c11')
+    if digest(seed) != expected:
+        raise ValueError('需要官方 2.2.0 版安装包')
+    expanded = tmp/('seed-win' if windows else 'seed-mac')
+    if windows:
+        subprocess.run(['7z','x','-o'+str(expanded),seed,'runtime/*','licenses/*'],check=True)
+        resources = expanded
+    else:
+        subprocess.run(['pkgutil','--expand-full',seed,expanded],check=True)
+        resources = expanded/'recorder.pkg/Payload/Applications/QCut Recorder.app/Contents/Resources'
+    data.mkdir()
+    for name in ('runtime', 'licenses'):
+        shutil.move(resources/name, data/name)
+    (data/'service').mkdir()
+    for name in SERVICE_FILES:
+        shutil.copyfile(ROOT/name, data/'service'/name)
+
+
+def windows_tray(tmp, root):
+    # Different shapes keep status legible even without colour at 16 px.
+    with (tmp/'tray.rc').open('w') as rc:
+        print('1 ICON "QCut.ico"', file=rc)
+        for i, color in enumerate(['#687383','#1675c9','#09855f','#b77500','#d33335']):
+            icon = Image.new('RGBA', (64,64))
+            draw = ImageDraw.Draw(icon)
+            draw.ellipse((2,2,61,61),fill=color,outline='white',width=4)
+            if i == 0:
+                draw.rectangle((20,20,43,43),fill='white')
+            elif i == 2:
+                draw.polygon([(23,15),(23,49),(49,32)],fill='white')
+            elif i == 4:
+                draw.line((32,14,32,35),fill='white',width=8)
+                draw.ellipse((28,41,36,49),fill='white')
+            else:
+                draw.line((32,14,32,32,45,39),fill='white',width=6)
+            icon.save(tmp/f'state{i}.ico', sizes=[(16,16),(24,24),(32,32),(48,48)])
+            print(f'{101+i} ICON "state{i}.ico"',file=rc)
+    zig = os.getenv('QJ_ZIG')
+    if zig:
+        subprocess.run([zig,'rc','/fo','tray.res','tray.rc'],cwd=tmp,check=True)
+        cmd = [zig,'cc','-target','x86_64-windows-gnu','-Wl,--subsystem,windows','tray.res']
+        shutil.copyfile(Path(zig).resolve().parent/'LICENSE',root/'licenses/zig-LICENSE')
+    else:
+        subprocess.run(['x86_64-w64-mingw32-windres','tray.rc','tray.o'],cwd=tmp,check=True)
+        cmd = ['x86_64-w64-mingw32-clang','-mwindows','tray.o']
+    subprocess.run(cmd+['-Os','-Wall','-municode',SRC/'Recorder.c','-luser32','-lshell32',
+                        '-lwinhttp','-o',root/'QCutRecorder.exe'],cwd=tmp,check=True)
+
+
 def windows(tmp):
     root = tmp/'payload'
-    payload(root, True)
-    bundle_asr(root, windows=True)
+    runtime_files(tmp, root, True)
     Image.open(ROOT/'assets/yangshipin.png').convert('RGBA').save(
         tmp/'QCut.ico', sizes=[(16,16), (32,32), (48,48)])
+    windows_tray(tmp, root)
     shutil.copy(SRC/'windows.nsi', tmp)
     with (tmp/'remove-files.nsh').open('w') as out:
         for path in sorted(root.rglob('*'), reverse=True):
@@ -196,8 +256,7 @@ def mac(tmp):
     data = contents/'Resources'
     bin_dir = contents/'MacOS'
     bin_dir.mkdir(parents=True)
-    payload(data, False)
-    bundle_asr(data)
+    runtime_files(tmp, data, False)
     logo = Image.open(ROOT/'assets/yangshipin.png').convert('RGBA')
     logo.resize((1024,1024), Image.LANCZOS).save(data/'QCut.icns')
     binary = bin_dir/'QCut Recorder'
@@ -248,8 +307,8 @@ def mac(tmp):
     resources = tmp/'pages'
     resources.mkdir()
     for tag, text in [
-        ('welcome','安装 QCut Recorder 到“应用程序”，用于央视频轻剪本机拉流录制与自动字幕。包含 Python、FFmpeg、whisper.cpp 和 Whisper Small 多语言模型。离线识别无需密钥，音频留在本机。安装完成后会尝试为当前登录用户启动服务。\n\n升级前请停止录制，等待分段导入完成，再退出旧服务。不会删除工程和录制文件。'),
-        ('conclusion','请返回新版央视频轻剪，在“字幕 → 自动识别”选择“本地离线识别”。如需拉流，点击“开始录制”或“重试连接”，核对网站来源后允许连接。\n\n若菜单栏未显示“轻剪”，请在“应用程序”中打开 QCut Recorder。结束录制后可从“轻剪”菜单退出服务。')]:
+        ('welcome','安装 QCut Recorder 到“应用程序”，用于央视频轻剪本机拉流录制与自动字幕。包含 Python、FFmpeg、whisper.cpp 和 Whisper Small 多语言模型。离线识别无需密钥，音频留在本机。安装完成后会尝试为当前登录用户启动服务。\n\n升级时将自动关闭空闲的旧版轻剪服务。请先停止录制，等分段导入和字幕识别完成后再继续。安装不会删除工程和录制文件。'),
+        ('conclusion','请返回新版央视频轻剪，在“字幕 → 自动识别”选择“本地离线识别”。如需拉流，点击“开始录制”或“重试连接”，核对网站来源后允许连接。\n\n菜单栏“轻剪”会显示运行状态。点击可启动或停止后台服务，选择“退出轻剪后台程序”可移除菜单。若菜单未显示，请从“应用程序”打开 QCut Recorder。')]:
         (resources/(tag+'.txt')).write_text(text,encoding='utf-8-sig')
         ET.SubElement(dist,tag,file=tag+'.txt', **{'mime-type':'text/plain'})
     xml.write(tmp/'distribution.xml',encoding='utf-8',xml_declaration=True)
@@ -269,17 +328,20 @@ if __name__=='__main__':
     CACHE.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=DEST) as temp:
         folder = Path(temp)
-        mac_only = os.getenv('QJ_MAC_ONLY') == '1'
-        files = [mac(folder)] if mac_only else [windows(folder),mac(folder)]
+        # Always stage both platforms before replacing either release.
+        files = [windows(folder),mac(folder)]
         # Bookmarked ZIP URLs return a single native installer, never a raw runtime.
         for path in files.copy():
             archive = path.with_suffix('.zip')
             with ZipFile(archive,'w',ZIP_STORED) as z:
                 z.write(path,path.name)
             files.append(archive)
-        manifest = folder/('SHA256SUMS-macos.txt' if mac_only else 'SHA256SUMS.txt')
-        manifest.write_text(''.join(digest(f)+'  '+f.name+'\n' for f in files))
-        for path in files+[manifest]:
+        manifest = folder/'SHA256SUMS.txt'
+        mac_manifest = folder/'SHA256SUMS-macos.txt'
+        lines = {f.name:digest(f)+'  '+f.name+'\n' for f in files}
+        manifest.write_text(''.join(lines.values()))
+        mac_manifest.write_text(''.join(line for name,line in lines.items() if name.startswith('qcut-macos.')))
+        for path in files+[mac_manifest,manifest]:
             print(path.name, path.stat().st_size, digest(path), flush=True)
             path.chmod(0o644)
             path.replace(DEST/path.name)

@@ -22,13 +22,13 @@ const liveCapture = (() => {
     if (!desktop) return '<div id="runtimeHelp" class="runtimeHelp" hidden>手机端暂不支持本机拉流录制。请在电脑上打开央视频轻剪，安装 Windows 或 macOS 录制环境。</div>'
     const mac = /Mac/i.test(platform)
     const link = isMac=>isMac ?
-      '<a download href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.0/qcut-macos.pkg">macOS · PKG</a>' :
-      '<a download href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.0/qcut-windows-x64.exe">Windows · EXE</a>'
+      '<a download href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/qcut-macos.pkg">macOS · PKG</a>' :
+      '<a download href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/qcut-windows-x64.exe">Windows · EXE</a>'
     return `<div id="runtimeHelp" class="runtimeHelp" hidden>
       <strong>拉流录制与本地离线字幕需要本机服务</strong>
       <p>导入素材、剪辑、手动添加字幕和导出视频均无需安装。</p>
       <div>${link(mac)}${link(!mac)}</div>
-      <p>更新前请先退出旧服务。双击安装包，按向导安装，完成后回到这里重试。直播地址和分段设置会保留。</p>
+      <p>更新前请结束录制和字幕识别。2.2.1 及以上版本会自动关闭空闲旧服务，旧版需手动退出。双击安装包，按向导安装，完成后回到这里重试。直播地址和分段设置会保留。</p>
       <p>未启动时，从${mac?'「应用程序」':'开始菜单'}打开 QCut Recorder。请允许浏览器打开应用、弹窗和访问本机网络。</p>
       <p>安装包尚无受信任的发布者签名，Mac 版未经 Apple 公证。若系统阻止安装，请勿关闭安全防护。</p>
     </div>`
@@ -47,48 +47,54 @@ const liveCapture = (() => {
     } catch { return false }
     finally { clearTimeout(timer) }
   }
+  // Reuse the same popup for authorization after an OS handoff.
+  async function wake(active,feedback,help) {
+    if (!canLaunch) {
+      if (help) help.hidden = false
+      throw Error(desktop ? '未连接本机服务。请先手动启动轻剪服务。' : '当前设备无法启动电脑录制服务。')
+    }
+    feedback.textContent = '正在唤起本机服务，请确认打开 QCut Recorder…'
+    // The dedicated window keeps an unhandled protocol out of the editor.
+    const popup = window.open(wakeURL,'_blank',popupOptions)
+    if (!popup) {
+      if (help) help.hidden = false
+      throw Error('浏览器拦截了启动窗口。请允许本站弹窗后重试。')
+    }
+    const close = ()=>{ if (!popup.closed) popup.close() }
+    dialog.addEventListener('close',close,{once:true})
+    try {
+      try {
+        if (popup.location.href==='about:blank') {
+          popup.document.title = '央视频轻剪 · 启动轻剪服务'
+          popup.document.body.textContent = '正在启动本机服务。请允许打开应用。如未安装，请返回剪辑页查看安装说明。'
+        }
+      } catch { /* The browser may already be handing the URL to the OS. */ }
+      const started = Date.now()
+      let ready = false
+      while (active() && Date.now()-started<9000) {
+        await wait(400)
+        if (!active()) break
+        if (await reachable()) { ready = true; break }
+        if (help && Date.now()-started>=1600) help.hidden = false
+      }
+      if (!active() || !ready) {
+        close()
+        if (!active()) return
+        if (help) help.hidden = false
+        throw Error('未连接到 QCut Recorder。请从「应用程序」或开始菜单启动服务，并允许浏览器访问本地网络后重试。')
+      }
+    } finally { dialog.removeEventListener('close',close) }
+    return popup
+  }
   async function prepare(form,feedback,help,restartLocal=false) {
     const active = ()=>form.isConnected && dialog.open
     let popup
     if ((!same || restartLocal) && !(await reachable())) {
       if (!active()) return false
       pairing = ''
-      if (!canLaunch) {
-        help.hidden = false
-        throw Error(desktop ? '未连接本机服务。请先手动启动录制服务。' : '当前设备无法启动电脑录制服务。')
-      }
-      feedback.textContent = '正在唤起本机录制服务，请确认打开 QCut Recorder…'
-      // The dedicated window keeps an unhandled protocol out of the editor.
-      popup = window.open(wakeURL,'_blank',popupOptions)
-      if (!popup) {
-        help.hidden = false
-        throw Error('浏览器拦截了启动窗口。请允许本站弹窗后重试。')
-      }
-      const close = ()=>{ if (!popup.closed) popup.close() }
-      dialog.addEventListener('close',close,{once:true})
-      try {
-        try {
-          if (popup.location.href==='about:blank') {
-            popup.document.title = '央视频轻剪 · 启动录制服务'
-            popup.document.body.textContent = '正在启动本机录制服务。请允许打开应用。如未安装，请返回剪辑页查看安装说明。'
-          }
-        } catch { /* The browser may already be handing the URL to the OS. */ }
-        const started = Date.now()
-        let ready = false
-        while (active() && Date.now()-started<9000) {
-          await wait(400)
-          if (!active()) break
-          if (await reachable()) { ready = true; break }
-          if (Date.now()-started>=1600) help.hidden = false
-        }
-        if (!active() || !ready) {
-          close()
-          if (!active()) return false
-          help.hidden = false
-          throw Error('暂未连接到录制服务。首次拉流录制前请安装录制环境，已安装请检查启动和网络权限。')
-        }
-      } finally { dialog.removeEventListener('close',close) }
-      if (same) close()
+      popup = await wake(active,feedback,help)
+      if (!popup) return false
+      if (same) popup.close()
     }
     if (!active()) return false
     if (!same && !pairing) {
@@ -760,5 +766,5 @@ const liveCapture = (() => {
   window.addEventListener('pagehide',()=>{
     if (state && !state.managed) call('stop',{session:state.session},true).catch(()=>{})
   })
-  return { get active() { return !!state }, get track() {return state?.track}, get take() {return state?.take}, stop }
+  return { wake, reachable, get active() { return !!state }, get track() {return state?.track}, get take() {return state?.take}, stop }
 })()

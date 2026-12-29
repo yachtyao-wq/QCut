@@ -16,16 +16,24 @@ python3 server.py --open
 
 本版支持工程文件夹与自动恢复素材、素材库批量操作、音视频轨整组拖动、删除后吸附、视频轨抽帧、RTMP 边录边剪、字幕多选、本机字体与批量样式、启动页、历史项目、工程文件自动保存、独立音轨、波形、淡入淡出、逐帧剪辑、自动匹配工程参数及多编码导出。只想剪视频时，用桌面版 Chrome 打开源码包内的 `央视频轻剪.html` 即可。操作说明见包内的 `USER_GUIDE.md`。
 
-## 2.2 录制与离线字幕
+## 2.2.2 本机服务控制
 
-[下载单文件编辑器](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.0/qcut.html) · [Windows 10+ x64](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.0/qcut-windows-x64.exe) · [macOS 12+ 双架构](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.0/qcut-macos.pkg)
+点击「字幕 → 自动识别 → 本地离线识别」后，网页会尝试唤起 QCut Recorder。允许浏览器打开应用，在本机窗口确认「允许本地识别」。若无法连接，弹窗提供系统安装包和重试按钮。Mac 版修复安装后未自动启动的问题，Windows 版增加启动失败提示。
 
-使用 Chrome 打开编辑器，在「字幕 → 自动识别」中下载对应平台的安装包。先停止录制并退出旧服务，安装后运行 QCut Recorder。选「本地离线识别」并在授权页确认，音频仅在本机处理。也可从本地 HTML 直连公有云。
+Mac 菜单栏和 Windows 通知区域显示轻剪服务状态，点击可启动、停止或退出。升级时自动关闭空闲的已安装服务。请先完成录制、分段导入和字幕识别。若状态无法确认，请手动退出再安装。
+
+运行 `python3 package_runtime.py` 后可用 `python3 build.py --local-installers` 将本地 HTML 的安装入口指向同级 `downloads/`，分发时请保留该目录。默认构建使用 GitHub 上 2.2.2 的下载链接。可用 `QJ_WIN_SEED` 和 `QJ_MAC_SEED` 分别指定 2.2.0 的 EXE 和 PKG，校验通过后只复用运行库、模型和许可。Windows 托盘默认用 LLVM-MinGW 编译，也可用 `QJ_ZIG` 指定 Zig 可执行文件的绝对路径。
+
+## 录制与离线字幕
+
+[下载单文件编辑器](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/qcut.html) · [Windows 10+ x64](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/qcut-windows-x64.exe) · [macOS 12+ 双架构](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/qcut-macos.pkg) · [SHA-256 校验值](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/SHA256SUMS.txt)
+
+使用 Chrome 打开编辑器，从启动页下载对应平台的安装包。升级前请先结束录制和字幕识别，等待分段导入完成。安装后运行 QCut Recorder，选「本地离线识别」并在授权页确认，音频仅在本机处理。也可从本地 HTML 直连公有云。
 
 
 - `subtitles.js` 使用原字幕片段与撤销栈，校对状态为 `reviewed`。SRT 以毫秒解析和输出。范围使用左闭右开区间，先裁切再平移。列表每页 40 条，播放按起点二分查找。
 - 本地 HTML 版可直连[百炼 Fun-ASR-Flash](https://help.aliyun.com/en/model-studio/fun-asr-flash-recorded-speech-recognition-http-api) 或跨域兼容转写接口，密钥在当前页面内存中。百炼每段最多 55 秒，按字词时间戳切分，其他服务每段最多 90 秒。仅在确认后发送 16 kHz WAV 和可选词表。
-- Windows 和 macOS 2.2 合并包内含 whisper.cpp 和 Whisper Small Q5_1。本地识别经回环窗口显式授权，串行调用本机模型，无云端回退。安装 CMake 后在 `轻剪` 目录运行 `QJ_MAC_ONLY=1 python3 package_runtime.py` 可仅打包 Mac 版，校验清单为 `downloads/SHA256SUMS-macos.txt`。
+- Windows 和 macOS 2.2 合并包内含 whisper.cpp 和 Whisper Small Q5_1。本地识别经回环窗口显式授权，串行调用本机模型，无云端回退。每次修改安装包都要同步更新 Windows 和 macOS，使用同一个 VERSION 构建两端并验证版本、服务源码和 `downloads/SHA256SUMS.txt`。
 - `speech.html` 在回环窗口获取用户配置，`speech.py` 只将 API Key 保留在服务进程内。通过消息通道交回有效期一小时、绑定页面来源的临时授权。编辑页可撤销。兼容同步 multipart 转写协议，响应为 `verbose_json`，分句时间戳以请求起点为零。无分句时间戳时仅提供文稿。须核对模型对[文件转写及时间戳](https://developers.openai.com/api/docs/guides/speech-to-text)的支持情况。
 - `sound.js` 对每轨输出计量，再进入混音与监听。优先使用 AudioWorklet，受限时降级到双通道 AnalyserNode。离线测量以 48 kHz 双声道输出做 K 加权、400 ms 门控和四倍插值峰值估算，参考 [ITU-R BS.1770](https://www.itu.int/rec/R-REC-BS.1770/en)。每次读取 15 秒，跨块保存滤波状态。片段增益 `gainDb` 由预览、波形和导出共用。混音修正只在当前工程声音参数和交付范围完全匹配时参与一次输出。
 - `catalog.js` 按工程媒体 ID 保存别名、收藏、标签、虚拟目录及场次时间元数据。磁盘工程换 ID 时同步重映射。每页显示 80 项，全选跨页。现场时间按本机时区和分段修改时间估算，不等于源流时码。
@@ -251,9 +259,9 @@ python3 build.py
 在 macOS 上准备 Xcode Command Line Tools、Python 3.9+、Pillow、CMake、LLVM-MinGW（本次使用 20261215 UCRT，bin 目录加入 PATH）、NSIS 3 和 7-Zip。在 `轻剪/` 下运行 `python3 package_runtime.py`，再运行 `python3 tests/installers.py` 验证产物。构建时按固定 SHA-256 校验 Python 和 FFmpeg 依赖，默认缓存目录为 `.runtime-cache/`，可用首个参数替换。缓存中如有哈希匹配的旧版便携 ZIP，仅复用其中的运行库和许可。服务代码与安装器始终从源码重新构建。修改 `installer/`、`server.py`、`recorder.py` 、`pair.html`、`speech.py`、`speech.html` 或 `monitor.html` 后应重新打包。发布新版本时递增构建脚本内的 VERSION。
 
 - Windows 10+ x64 使用 NSIS 中文向导，安装到当前用户的 `%LOCALAPPDATA%\Programs\QCut Recorder`。内置 Python 先执行 `--runtime --installed --check-install` 检查 FFmpeg 和必需文件，再写入协议、快捷方式和卸载信息。卸载仅清理安装清单内文件与本安装持有的协议。
-- macOS 12+ 使用 `pkgbuild` 和 `productbuild` 生成双架构 PKG，固定安装到 `/Applications/QCut Recorder.app`。升级前退出菜单栏服务。应用启动时选择对应架构的 Python 和 FFmpeg。安装脚本只尝试为本机图形会话的普通用户打开应用，不以 root 身份启动录制。菜单栏可以退出服务，移除应用即可卸载。
+- macOS 12+ 使用 `pkgbuild` 和 `productbuild` 生成双架构 PKG，固定安装到 `/Applications/QCut Recorder.app`。升级脚本按完整路径识别并关闭空闲旧服务。应用启动时选择对应架构的 Python 和 FFmpeg。安装脚本只尝试为本机图形会话的普通用户打开应用，不以 root 身份启动录制。菜单栏可以退出服务，移除应用即可卸载。
 - 默认构建不含受信任的发布者签名。对外签名发布 Mac 版时同时配置 `QJ_APP_IDENTITY`、`QJ_INSTALLER_IDENTITY` 和 `QJ_NOTARY_PROFILE`，分别指定本机钥匙串的 Developer ID Application 身份、Developer ID Installer 身份、notarytool 配置名称。构建会签署内部组件、应用和安装包，然后提交公证、装订票据并验证。Windows 版需另外使用受信任的代码签名证书签署 EXE，签署后重新封装对应 ZIP 并更新校验值。请勿将证书私钥和口令写入代码库。
-- 发布整个 `downloads/`。网页直接下载 `qcut-windows-x64.exe` 和 `qcut-macos.pkg`。同名 ZIP 为旧链接保留，里面只放对应安装器。`SHA256SUMS.txt` 覆盖四个文件。Git 仅跟踪构建代码和许可。离线 HTML 从同级 `downloads/` 查找安装包。
+- 发布整个 `downloads/`。网页直接下载 `qcut-windows-x64.exe` 和 `qcut-macos.pkg`。同名 ZIP 为旧链接保留，里面只放对应安装器。`SHA256SUMS.txt` 覆盖四个文件。Git 仅跟踪构建代码和许可。带 `--local-installers` 构建的 HTML 从同级 `downloads/` 查找安装包。
 - 发布前应在干净的目标系统实际下载测试首次安装、覆盖升级、浏览器唤起、手动重启及卸载。检查工程与录制文件保留、卸载后其他应用的协议不受影响。构建机解包自检不能覆盖系统下载安全检查。
 
 ### 发布检查

@@ -37,13 +37,52 @@ async function run() {
         json:{available,maxSegmentSeconds:3600,folder:'test',elapsed:1,count:0,closed}})
     })
     await p.goto(pathToFileURL(path.resolve(__dirname,'../央视频轻剪.html')).href)
-    const installers = ['https://github.com/yachtyao-wq/QCut/releases/download/v2.2.0/qcut-windows-x64.exe', 'https://github.com/yachtyao-wq/QCut/releases/download/v2.2.0/qcut-macos.pkg']
+    const installers = process.env.QJ_LOCAL_INSTALLERS === '1'
+      ? ['downloads/qcut-windows-x64.exe','downloads/qcut-macos.pkg']
+      : ['https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/qcut-windows-x64.exe', 'https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/qcut-macos.pkg']
     const links = selector=>p.locator(selector).evaluateAll(nodes=>nodes.map(a=>a.getAttribute('href')))
     assert.deepEqual(await links('.runtimeLinks a[download]'),installers)
     await p.click('#demo')
     await p.waitForFunction(()=>project&&!busy)
     await p.evaluate(()=>transcription.open())
+    assert.deepEqual(await links('#asr a[download]'),[])
+    await p.fill('#asrPrompt','保持输入')
+    let modelReady=true
+    await p.context().route(base+'/api/offline-status',route=>route.fulfill({
+      headers:{'Access-Control-Allow-Origin':'*'},json:{offline:modelReady}
+    }))
+    await p.context().route(base+'/speech.html',route=>route.fulfill({path:path.resolve(__dirname,'../speech.html')}))
+    await p.context().route(base+'/api/profile',route=>{
+      assert.equal(route.request().postDataJSON().offline,true)
+      return route.fulfill({json:{token:'test-only',offline:true,host:'本地离线',model:'Whisper Small'}})
+    })
+    // A missing protocol handler must not replace the editor or its form.
+    const first=p.waitForEvent('popup')
+    await p.click('#asrOffline')
+    const unavailable=await first
+    await p.waitForSelector('#asrInstall[open]')
+    assert(unavailable.isClosed())
+    assert.match(await p.innerText('#asrInstallReason'),/请下载并安装/)
+    assert.equal(await p.locator('#asrInstallReason').evaluate(el=>getComputedStyle(el).color),'rgb(255, 131, 131)')
     assert.deepEqual(await links('#asrDownloads a[download]'),installers)
+    // Retry after installation reuses the startup popup for authorization.
+    const second=p.waitForEvent('popup')
+    await p.click('#asrInstall .primary')
+    const speech=await second
+    running=true
+    await speech.click('button:enabled')
+    await p.waitForSelector('#asrCheck:enabled')
+    assert.match(await p.innerText('#asrService'),/Whisper Small/)
+    assert.equal(await p.inputValue('#asrPrompt'),'保持输入')
+    modelReady=false
+    await p.click('#asrOffline')
+    await p.waitForSelector('#asrInstall[open]')
+    assert.match(await p.innerText('#asrInstallReason'),/模型或识别程序不可用/)
+    await p.click('#asrInstall .secondary')
+    assert.equal(await p.inputValue('#asrPrompt'),'保持输入')
+    assert.deepEqual(await p.evaluate(()=>window.launches),Array(2).fill('qcut-recorder://start'))
+    await p.evaluate(()=>{window.launches=[]})
+    running=false
     await p.click('dialog .close')
     const click = ()=>p.click('dialog .primary')
     const url = 'rtmp://example.invalid/live/private-value'
@@ -89,7 +128,7 @@ async function run() {
     await p.click('#liveStop')
     await p.waitForFunction(()=>!liveCapture.active)
     assert.deepEqual(errors,[])
-    console.log('通过自动唤起、关闭取消、安装提示、冷启动授权、FFmpeg 缺失、原参数重试与服务复用测试')
+    console.log('通过离线字幕唤起、红字安装提示、模型检查、重试授权、拉流启动和服务复用测试')
   } finally {await browser.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1})

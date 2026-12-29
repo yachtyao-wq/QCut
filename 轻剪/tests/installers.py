@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 import platform
 import plistlib
+import re
+import struct
 from subprocess import run
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
@@ -28,7 +30,7 @@ def check():
     for page in ['index.html','live.js','transcription.js']:
         text = (root/page).read_text()
         for path in [win,mac]:
-            assert 'https://github.com/yachtyao-wq/QCut/releases/download/v2.2.0/'+path.name in text
+            assert 'https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/'+path.name in text
     for path in [win,mac]:
         with ZipFile(path.with_suffix('.zip')) as archive:
             assert archive.namelist() == [path.name]
@@ -39,7 +41,7 @@ def check():
         check_service(winroot)
         assert sha256((winroot/'runtime/ggml-small-q5_1.bin').read_bytes()).hexdigest() == (
             'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb')
-        for path in ('runtime/python.exe','runtime/ffmpeg.exe','runtime/whisper-cli.exe','Uninstall.exe'):
+        for path in ('QCutRecorder.exe','runtime/python.exe','runtime/ffmpeg.exe','runtime/whisper-cli.exe','Uninstall.exe'):
             with (winroot/path).open('rb') as f:
                 assert f.read(2)==b'MZ'
         assert '..\\service' in (winroot/'runtime/python314._pth').read_text().splitlines()
@@ -49,11 +51,25 @@ def check():
         pkg = expanded/'recorder.pkg'
         for name in ['preinstall','postinstall']:
             path = pkg/'Scripts'/name
+            assert path.read_bytes() == (root/'installer'/name).read_bytes()
             assert os.access(path,os.X_OK)
             run(['/bin/sh','-n',path],check=True)
+            # sh -n cannot catch a missing system executable in a valid script.
+            for command in re.findall(r'/(?:usr/)?(?:s?bin)/[a-z0-9_-]+',path.read_text()):
+                if command.startswith('/bin/python'):
+                    continue  # Relative to the installed runtime.
+                assert os.access(command, os.X_OK), command
         app = pkg/'Payload/Applications/QCut Recorder.app'
         run(['codesign','--verify','--deep','--strict',app],check=True)
         info = plistlib.loads((app/'Contents/Info.plist').read_bytes())
+        # NSIS embeds VS_FIXEDFILEINFO in the installer stub.
+        with win.open('rb') as f:
+            stub = f.read(65536)
+        pos = stub.index(struct.pack('<I',0xFEEF04BD))
+        high,low = struct.unpack_from('<II',stub,pos+8)
+        version = f'{high >> 16}.{high & 65535}.{low >> 16}'
+        assert info['CFBundleVersion']==info['CFBundleShortVersionString']==version
+        assert f"VERSION = '{version}'" in (root/'package_runtime.py').read_text()
         assert info['CFBundleURLTypes'][0]['CFBundleURLSchemes']==['qcut-recorder']
         archs = run(['lipo','-archs',app/'Contents/MacOS/QCut Recorder'],
                     capture_output=True,text=True,check=True).stdout.split()
