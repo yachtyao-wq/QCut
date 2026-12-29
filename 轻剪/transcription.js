@@ -214,10 +214,41 @@ const transcription=(()=>{
     }
     return mix.duration
   }
-  async function wav(mix,length=mix.duration){
+  // Whisper can stretch a cue across a long pause or repeat text in silence.
+  // Keep sample positions in the uncompressed timeline, including all gaps.
+  function localWindows(mix,length){
+    const rate=mix.sampleRate,step=Math.round(rate*.02)
+    const left=mix.getChannelData(0),right=mix.numberOfChannels>1?mix.getChannelData(1):left
+    const limit=Math.min(left.length,Math.round(length*rate))
+    const levels=[]
+    for(let i=0;i<limit;i+=step){
+      const stop=Math.min(i+step,limit)
+      let power=0
+      for(let j=i;j<stop;j++)power+=left[j]*left[j]+right[j]*right[j]
+      levels.push(Math.sqrt(power/(2*(stop-i))))
+    }
+    const threshold=Math.max(1/32767,Math.min(.003,Math.max(...levels)*.012))
+    const windows=[]
+    let first=-1,last=-1
+    function finish(){
+      if(first<0)return
+      // Allow a little context for soft consonants at either edge.
+      windows.push([Math.max(0,(first-5)*step/rate),Math.min(length,(last+8)*step/rate)])
+      first=-1
+    }
+    for(let i=0;i<levels.length;i++){
+      if(levels[i]<threshold)continue
+      if(first>=0 && (i-last-1)*step>=rate*.8)finish()
+      if(first<0)first=i
+      last=i
+    }
+    finish()
+    return windows
+  }
+  async function wav(mix,length=mix.duration,offset=0){
     const ctx=new OfflineAudioContext(1,Math.max(1,Math.round(length*16000)),16000)
     const src=ctx.createBufferSource()
-    src.buffer=mix;src.connect(ctx.destination);src.start()
+    src.buffer=mix;src.connect(ctx.destination);src.start(0,offset)
     const pcm=(await ctx.startRendering()).getChannelData(0)
     const out=new DataView(new ArrayBuffer(44+pcm.length*2))
     const str=(i,s)=>[...s].forEach((v,k)=>out.setUint8(i+k,v.charCodeAt(0)))
@@ -295,6 +326,11 @@ const transcription=(()=>{
       <label>专有词（选填）<input id="asrPrompt" type="text" maxlength="240"></label>
       <div id="asrInfo" class="formatNote"></div>
       <button id="asrRun" class="primary wide">确认发送并识别</button>
+      <div id="asrProgress" class="wide" hidden>
+        <div class="row"><span id="asrPhase"></span><span class="spacer"></span><strong id="asrPercent"></strong></div>
+        <progress aria-label="字幕识别进度" max="100" value="0"></progress>
+        <span id="asrElapsed"></span>
+      </div>
       <div id="asrStatus" class="formatNote" aria-live="polite"></div>
       <div id="asrReview" class="wide" hidden>
       <textarea rows="7" id="asrText" aria-label="识别结果"></textarea>
@@ -305,12 +341,24 @@ const transcription=(()=>{
     const info=$('#asrInfo'),status=$('#asrStatus'),body=$('#asrText'),go=$('#asrRun'),review=$('#asrReview')
     const bounds=()=>ranges[+$('#asrRange').value][1]
     let controller,done=[],at,service,lockedRange
+    const progress=$('#asrProgress'),bar=progress.querySelector('progress')
+    function report(phase){
+      const [a,b]=lockedRange
+      const percent=at>=b?100:Math.min(99,Math.floor(100*(at-a)/(b-a)))
+      progress.hidden=false
+      bar.value=percent
+      $('#asrPhase').textContent=phase
+      $('#asrPercent').textContent=percent+'%'
+      $('#asrElapsed').textContent='已处理 '+subtitles.stamp(at-a)+' / '+subtitles.stamp(b-a)+' · '+done.length+' 条字幕'
+    }
     function preview(){
       const [a,b]=bounds()
-      at=a;done=[];review.hidden=true;status.textContent=''
+      at=a;done=[];review.hidden=true;progress.hidden=true;status.textContent=''
       const list=$('#asrProfiles')
       list.hidden=profiles.size<2
       list.innerHTML=choices(Array.from(profiles.values(),(p,i)=>[i,p.host+' · '+p.model]),Array.from(profiles.values()).indexOf(profile))
+      $('#asrOffline').setAttribute('aria-pressed',String(!!profile?.offline))
+      $('#asrConfig').setAttribute('aria-pressed',String(!!profile&&!profile.offline))
       $('#asrCheck').disabled=$('#asrRevoke').disabled=!profile
       $('#asrService').textContent=profile?profile.host+' · '+profile.model:direct?'请选择本地模型或公有云服务':'未授权 · 密钥仅在本机服务内存中使用'
       go.textContent=profile?.offline?'开始本地识别':'确认发送并识别'
@@ -411,30 +459,41 @@ const transcription=(()=>{
       const check=()=>{if(signal.aborted||p!==project||!info.isConnected||!dialog.open)throw Error('已取消')}
       const fields=$$('#asrOffline,#asrConfig,#asrRevoke,#asrProfiles,#asrCheck,#asrRange,#asrLanguage,#asrPrompt,#asrSource')
       fields.forEach(el=>el.disabled=true);go.textContent='取消识别';review.hidden=true
+      status.textContent=''
       try{
         while(at<b){
-          // Keep Flash below the one-minute streaming threshold.
-          let stop=Math.min(b,round(at+(service.fun?55:90)))
-          status.textContent=(service.offline?'本地识别中 · ':'识别中 · ')+subtitles.stamp(at)+' — '+subtitles.stamp(stop)
-          const buffer=await mixAudio(check,at,stop,item=>src==='mix'||item.track===+src,src==='raw'?c:null)
+          const origin=at
+          // Stay within one local decoder window. Flash accepts under a minute.
+          let stop=Math.min(b,round(origin+(service.offline?24:service.fun?55:90)))
+          report('正在提取音频')
+          const buffer=await mixAudio(check,origin,stop,item=>src==='mix'||item.track===+src,src==='raw'?c:null)
           check()
-          if(buffer && stop<b)stop=Math.min(stop,round(at+cutPoint(buffer)))
-          const sound=buffer && await wav(buffer,stop-at)
-          check()
-          if(sound){
+          if(buffer && stop<b)stop=Math.min(stop,round(origin+cutPoint(buffer)))
+          const windows=!buffer?[]:service.offline?localWindows(buffer,stop-origin):[[0,stop-origin]]
+          for(const [from,to] of windows){
+            const start=round(origin+from),finish=round(origin+to)
+            at=start
+            report(service.offline?'本地识别中':'正在请求识别')
+            const sound=await wav(buffer,to-from,from)
+            check()
+            if(!sound){at=finish;continue}
             const res=await send(sound,lang,prompt,signal,service)
             check()
             if(!res.segments?.length && res.text)done.push({text:res.text})
             for(const s of res.segments||[]){
               if(!s.text)continue
-              if(!(s.start>=0&&s.start<stop-at&&s.end>s.start&&s.end<=stop-at+.05))done.push({text:s.text})
-              else done.push({start:round(at+s.start),len:round(Math.min(stop-at,s.end)-s.start),text:s.text})
+              if(!(s.start>=0&&s.start<to-from&&s.end>s.start&&s.end<=to-from+.05))done.push({text:s.text})
+              else done.push({start:round(start+s.start),len:round(Math.min(to-from,s.end)-s.start),text:s.text})
             }
+            at=finish
           }
           at=stop
         }
+        report('识别完成')
         status.textContent=done.length?'识别完成，请检查时间码与正文。':'未检测到可用语音或字幕'
       }catch(e){
+        if(!info.isConnected||!dialog.open)return
+        report(signal.aborted?'已取消':'识别中断')
         status.textContent=(signal.aborted?'已取消':e.message)+(service.offline?' · 可重试未完成部分。':' · 重试前请核对计费，仅重试未完成部分。')
       }finally{
         controller=null

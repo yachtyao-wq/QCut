@@ -141,6 +141,7 @@ async function run(){
     await p.click('#cloudSave')
     assert.equal(calls,0)
     assert.equal(await p.inputValue('#cloudKey'),'')
+    assert.equal(await p.locator('#asrSetup [aria-pressed=true]').getAttribute('id'),'asrConfig')
     for(const ok of [true,false]){
       if(!ok)await p.route('https://dashscope.aliyuncs.com/**',route=>route.fulfill({
         status:401,headers:{'access-control-allow-origin':'*'},json:{error:'invalid'}
@@ -158,6 +159,7 @@ async function run(){
     assert.equal(calls,1)
     assert.match(await p.inputValue('#asrText'),/00:00:01,200 --> 00:00:01,700/)
     await p.click('#asrRevoke')
+    assert.equal(await p.locator('#asrSetup [aria-pressed=true]').count(),0)
     assert(await p.isDisabled('#asrRun'))
     const popup=p.waitForEvent('popup')
     await p.click('#asrConfig')

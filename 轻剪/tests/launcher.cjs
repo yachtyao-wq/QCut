@@ -46,6 +46,7 @@ async function run() {
     await p.waitForFunction(()=>project&&!busy)
     await p.evaluate(()=>transcription.open())
     assert.deepEqual(await links('#asr a[download]'),[])
+    assert.equal(await p.locator('#asrSetup [aria-pressed=true]').count(),0)
     await p.fill('#asrPrompt','保持输入')
     let modelReady=true
     await p.context().route(base+'/api/offline-status',route=>route.fulfill({
@@ -73,6 +74,7 @@ async function run() {
     await speech.click('button:enabled')
     await p.waitForSelector('#asrCheck:enabled')
     assert.match(await p.innerText('#asrService'),/Whisper Small/)
+    assert.equal(await p.locator('#asrSetup [aria-pressed=true]').getAttribute('id'),'asrOffline')
     assert.equal(await p.inputValue('#asrPrompt'),'保持输入')
     let testOk=true
     await p.route(base+'/api/speech',route=>route.fulfill({

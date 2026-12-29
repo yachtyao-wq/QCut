@@ -1988,6 +1988,13 @@ dialog:has(#liveSummary) { width:min(530px,95vw) }
 .cueReview label{display:flex;align-items:center;gap:8px;white-space:pre-wrap;overflow-wrap:anywhere}
 .cueReview input[type=checkbox]{width:16px;flex:none}
 #asrStatus:empty{display:none}
+#asrProgress { padding: 10px 14px; background: #1d2025; border-radius: 7px; font-variant-numeric: tabular-nums }
+#asrProgress .row { min-height: 0; color: #edf1f6; font-size: 13px }
+#asrPercent { color: var(--mint) }
+#asrProgress progress { width: 100%; height: 7px; appearance: none; border: 0; border-radius: 5px; overflow: hidden; accent-color: var(--mint) }
+#asrProgress progress::-webkit-progress-bar { background: #42464e }
+#asrProgress progress::-webkit-progress-value { background: var(--mint); transition: width .18s ease-out }
+#asrElapsed { overflow-wrap: anywhere }
 .formatGrid textarea,.formatNote{min-width:0;max-width:100%;overflow-wrap:anywhere;user-select:text}
 .formatGrid button.primary{height:auto;min-height:34px;white-space:normal}
 #normAudio{height:38px;margin:0;width:100%}
@@ -2034,3 +2041,8 @@ dialog:has(#liveSummary) { width:min(530px,95vw) }
 #asrDownloads svg { width: 16px; height: 16px }
 #asrDownloads a:is(:hover,:focus-visible) { background: #244446; text-decoration: underline }
 #asrSetup .qcTools { margin: 2px 0 }
+#asrSetup button[aria-pressed=true] {
+  color: var(--mint); background: #173e3d; box-shadow: inset 0 0 0 1px var(--mint);
+  font-weight: 600; opacity: 1;
+}
+#asrSetup button[aria-pressed=true]::before { content: '✓'; font-size: 14px }
