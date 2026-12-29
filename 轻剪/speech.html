@@ -9,9 +9,9 @@ label{display:grid;gap:4px;margin:12px 0}input,button{padding:10px;background:#2
 button{background:#38e3cc;color:#0d2523;cursor:pointer}button:disabled{opacity:.4}
 strong{display:block;color:#47e0c8;overflow-wrap:anywhere}p{color:#c2c7d0}
 </style>
-<h2>配置语音识别服务</h2>
+<h2 id="title">配置语音识别服务</h2>
 <strong id="source">请从轻剪的「自动识别」打开</strong>
-<p>仅授权信任的编辑页。允许后，该页可用你的额度提交转写，授权 1 小时内有效，退出本机服务后失效。密钥只在本机进程内存中使用。</p>
+<p id="notice">仅授权信任的编辑页。允许后，该页可用你的额度提交转写，授权 1 小时内有效，退出本机服务后失效。密钥只在本机进程内存中使用。</p>
 <form autocomplete="off">
 <label>完整 API 地址 · OpenAI 兼容转写<input id="api" type="url" required placeholder="https://…/v1/audio/transcriptions"></label>
 <label>模型 · 需支持 verbose_json 和 segments<input required id="model" maxlength="120" placeholder="填写服务商提供的模型名称"></label>
@@ -20,6 +20,13 @@ strong{display:block;color:#47e0c8;overflow-wrap:anywhere}p{color:#c2c7d0}
 </form>
 <script>
 const by=id=>document.getElementById(id)
+const offline=location.hash==='#offline'
+if(offline){
+  by('title').textContent='本地离线识别 · Whisper Small'
+  by('notice').textContent='仅允许你信任的剪辑页面调用本机模型。音频和专有词仅在这台电脑处理，无需密钥。授权有效期为 1 小时。'
+  document.querySelectorAll('label').forEach(label=>label.remove())
+  document.querySelector('button').textContent='允许本地识别'
+}
 window.onmessage=e=>{
   if(!window.opener || e.source!==window.opener || e.data!=='qc-speech' || !e.ports[0] || window.top!==window)return
   window.onmessage=null
@@ -30,10 +37,10 @@ window.onmessage=e=>{
     ev.preventDefault()
     try{
       const resp=await fetch('/api/profile',{method:'POST',headers:{'Content-Type':'application/json'},redirect:'error',
-        body:JSON.stringify({origin,url:by('api').value.trim(),model:by('model').value.trim(),key:by('key').value.trim()})})
+        body:JSON.stringify(offline?{origin,offline:true}:{origin,url:by('api').value.trim(),model:by('model').value.trim(),key:by('key').value.trim()})})
       const profile=await resp.json()
       if(!resp.ok)throw Error(profile.error)
-      by('key').value=''
+      if(!offline)by('key').value=''
       port.postMessage(profile)
       by('info').textContent='已授权，返回编辑页确认发送。'
       document.querySelector('button').disabled=true

@@ -37,11 +37,14 @@ async function run() {
         json:{available,maxSegmentSeconds:3600,folder:'test',elapsed:1,count:0,closed}})
     })
     await p.goto(pathToFileURL(path.resolve(__dirname,'../央视频轻剪.html')).href)
-    const installers = ['downloads/qcut-windows-x64.exe', 'downloads/qcut-macos.pkg']
+    const installers = ['https://github.com/yachtyao-wq/QCut/releases/download/v2.2.0/qcut-windows-x64.exe', 'https://github.com/yachtyao-wq/QCut/releases/download/v2.2.0/qcut-macos.pkg']
     const links = selector=>p.locator(selector).evaluateAll(nodes=>nodes.map(a=>a.getAttribute('href')))
     assert.deepEqual(await links('.runtimeLinks a[download]'),installers)
     await p.click('#demo')
     await p.waitForFunction(()=>project&&!busy)
+    await p.evaluate(()=>transcription.open())
+    assert.deepEqual(await links('#asrDownloads a[download]'),installers)
+    await p.click('dialog .close')
     const click = ()=>p.click('dialog .primary')
     const url = 'rtmp://example.invalid/live/private-value'
     const open = async()=>{

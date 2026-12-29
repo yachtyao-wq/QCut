@@ -22,13 +22,13 @@ VIAddVersionKey "LegalCopyright" "QCut · 第三方许可见 licenses"
 !define MUI_ICON "QCut.ico"
 !define MUI_UNICON "QCut.ico"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TITLE "安装央视频轻剪录制服务"
-!define MUI_WELCOMEPAGE_TEXT "为当前用户安装 Python、FFmpeg 和网页唤起功能。普通剪辑无需安装。$\r$\n$\r$\n升级前请先停止录制，等待片段导入完成并关闭旧服务窗口。工程和录制文件将保留。"
+!define MUI_WELCOMEPAGE_TITLE "安装轻剪录制与离线字幕"
+!define MUI_WELCOMEPAGE_TEXT "内含 Python、FFmpeg 和 Whisper Small 多语言模型。支持拉流录制和本机字幕识别，离线识别无需联网或密钥。$\r$\n$\r$\n升级前请先停止录制，等待片段导入完成并关闭旧服务窗口。工程和录制文件将保留。"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TEXT "返回央视频轻剪，点击「开始录制」或「重试连接」。核对网站来源后允许连接。使用期间请保持录制窗口打开。"
+!define MUI_FINISHPAGE_TEXT "返回轻剪，在「字幕 → 自动识别」选择「本地离线识别」，或点击「开始录制」。核对网站来源后允许连接。使用期间请保持录制窗口打开。"
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "启动录制服务"
+!define MUI_FINISHPAGE_RUN_TEXT "启动录制与离线字幕服务"
 !define MUI_FINISHPAGE_RUN_FUNCTION Launch
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM

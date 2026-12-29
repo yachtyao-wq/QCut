@@ -2012,3 +2012,21 @@ dialog:has(#liveSummary) { width:min(530px,95vw) }
 .phoneEditor .qcTools input{font-size:16px}
 
 @media(max-height:620px){.phoneEditor #levels{height:13px}}
+
+#asrCloud { gap: 12px }
+#asrCloud a { color: var(--mint); margin: 0 3px; text-decoration: underline }
+#asrCloud input { width: 100%; min-width: 0; padding: 0 10px; border-radius: 5px }
+#asrCloud input:read-only { color: #b6bdc7; background: #202127 }
+#cloudPrivacy, #asrService { line-height: 1.65; overflow-wrap: anywhere; color: #b6bdc7 }
+#asrSetup .hint { margin: 0 }
+#asrStatus a { color: var(--mint) }
+#asrCloud #cloudHelp, #asr #asrStatus:not(:empty) { display: block }
+
+#asrDownloads {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+  background: #1e2026; padding: 10px 12px; border-radius: 6px;
+}
+#asrDownloads span { margin-right: auto }
+#asrDownloads a { color: var(--mint); text-decoration: none; padding: 3px 0 }
+#asrDownloads a:is(:hover,:focus-visible) { text-decoration: underline }
+#asrSetup .qcTools { margin: 2px 0 }

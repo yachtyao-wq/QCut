@@ -47,7 +47,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Private-Network', 'true')
 
     def do_OPTIONS(self):
-        if not self.allowed_host() or self.path not in ('/api/live','/api/speech','/api/forget'):
+        if not self.allowed_host() or self.path not in ('/api/live','/api/speech','/api/forget','/api/offline-status'):
             return self.send_error(404)
         self.send_response(204)
         self.cors()
@@ -64,10 +64,12 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        if self.path not in ('/api/live','/api/pair','/api/speech','/api/profile','/api/monitor','/api/forget') or not self.allowed_host():
+        if self.path not in ('/api/live','/api/pair','/api/speech','/api/profile','/api/monitor','/api/forget','/api/offline-status') or not self.allowed_host():
             return self.send_error(404)
         origin = self.headers.get('Origin')
         same = origin == 'http://' + self.headers['Host']
+        if self.path == '/api/offline-status':
+            return self.reply({'offline':speech.offline_ready()})
         if self.path == '/api/forget':
             speech.forget(self.headers.get('X-QJ-Key'))
             return self.reply({'ok':True})
@@ -170,6 +172,10 @@ if __name__ == '__main__':
                 or not recorder.ffmpeg_ready()):
             sys.exit('录制组件检查失败，请重新安装 QCut Recorder。')
         if '--check-install' in sys.argv:
+            if not speech.offline_ready() or speech.weights.stat().st_size != 190085487:
+                sys.exit('离线字幕组件不完整，请重新安装 QCut Recorder。')
+            subprocess.run([speech.engine, '--help'], timeout=10, check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             sys.exit(0)
     try:
         server = ThreadingHTTPServer((recorder.HOST, recorder.PORT), Handler)

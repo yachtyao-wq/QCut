@@ -16,10 +16,16 @@ python3 server.py --open
 
 本版支持工程文件夹与自动恢复素材、素材库批量操作、音视频轨整组拖动、删除后吸附、视频轨抽帧、RTMP 边录边剪、字幕多选、本机字体与批量样式、启动页、历史项目、工程文件自动保存、独立音轨、波形、淡入淡出、逐帧剪辑、自动匹配工程参数及多编码导出。只想剪视频时，用桌面版 Chrome 打开源码包内的 `央视频轻剪.html` 即可。操作说明见包内的 `USER_GUIDE.md`。
 
-## 2.1 新增工作流
+## 2.2 录制与离线字幕
+
+[下载单文件编辑器](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.0/qcut.html) · [Windows 10+ x64](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.0/qcut-windows-x64.exe) · [macOS 12+ 双架构](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.0/qcut-macos.pkg)
+
+使用 Chrome 打开编辑器，在「字幕 → 自动识别」中下载对应平台的安装包。先停止录制并退出旧服务，安装后运行 QCut Recorder。选「本地离线识别」并在授权页确认，音频仅在本机处理。也可从本地 HTML 直连公有云。
+
 
 - `subtitles.js` 使用原字幕片段与撤销栈，校对状态为 `reviewed`。SRT 以毫秒解析和输出。范围使用左闭右开区间，先裁切再平移。列表每页 40 条，播放按起点二分查找。
-- `transcription.js` 在本机从时间线混音生成 16 kHz 单声道 WAV。每次最长约 90 秒，尽量在末尾静音处切开。用户确认后通过本机服务转交所选识别端点。外部接口会收到音频和可选词表，剪辑站点不接收音频。
+- 本地 HTML 版可直连[百炼 Fun-ASR-Flash](https://help.aliyun.com/en/model-studio/fun-asr-flash-recorded-speech-recognition-http-api) 或跨域兼容转写接口，密钥在当前页面内存中。百炼每段最多 55 秒，按字词时间戳切分，其他服务每段最多 90 秒。仅在确认后发送 16 kHz WAV 和可选词表。
+- Windows 和 macOS 2.2 合并包内含 whisper.cpp 和 Whisper Small Q5_1。本地识别经回环窗口显式授权，串行调用本机模型，无云端回退。安装 CMake 后在 `轻剪` 目录运行 `QJ_MAC_ONLY=1 python3 package_runtime.py` 可仅打包 Mac 版，校验清单为 `downloads/SHA256SUMS-macos.txt`。
 - `speech.html` 在回环窗口获取用户配置，`speech.py` 只将 API Key 保留在服务进程内。通过消息通道交回有效期一小时、绑定页面来源的临时授权。编辑页可撤销。兼容同步 multipart 转写协议，响应为 `verbose_json`，分句时间戳以请求起点为零。无分句时间戳时仅提供文稿。须核对模型对[文件转写及时间戳](https://developers.openai.com/api/docs/guides/speech-to-text)的支持情况。
 - `sound.js` 对每轨输出计量，再进入混音与监听。优先使用 AudioWorklet，受限时降级到双通道 AnalyserNode。离线测量以 48 kHz 双声道输出做 K 加权、400 ms 门控和四倍插值峰值估算，参考 [ITU-R BS.1770](https://www.itu.int/rec/R-REC-BS.1770/en)。每次读取 15 秒，跨块保存滤波状态。片段增益 `gainDb` 由预览、波形和导出共用。混音修正只在当前工程声音参数和交付范围完全匹配时参与一次输出。
 - `catalog.js` 按工程媒体 ID 保存别名、收藏、标签、虚拟目录及场次时间元数据。磁盘工程换 ID 时同步重映射。每页显示 80 项，全选跨页。现场时间按本机时区和分段修改时间估算，不等于源流时码。
@@ -166,7 +172,7 @@ curl -sS -D - -o /dev/null -r 0-15 http://127.0.0.1:19372/assets/waves.mp4
 - 目标分段时长可选 10 秒（默认）、30 秒、1 分钟、5 分钟或自定义 1 至 3600 整数秒。成功开始录制后将秒数写入 `project.segmentSeconds`，工程重开时恢复。原码模式等关键帧切段，兼容转码按目标时长强制插入关键帧。分段时长不限制录制总时长。
 - `check` 返回 `maxSegmentSeconds`。旧服务未返回该字段时，仍可使用原有 2、4、10 秒，其他时长会提示升级。更新服务后请重新打包两个平台的下载文件。长分段传输、写盘和解码期间，前端每 30 秒发送状态请求维持心跳。
 - `liveCapture` 按完成顺序导入媒体。可选仅入库或自动追加到 V1（默认）、V2。每段按目标轨道当前的末尾时间追加，目标轨道锁定时只入库。撤销与重做快照按各自的目标轨道末尾同步追加，避免撤销其他操作导致后到片段消失。拖动、导入或导出期间推迟追加。录制时请先停止并等待尾段写完，再切换工程。
-- 静态网站提供网页文件、内置素材、许可文件和本机环境下载包。本机服务由每位需要拉流或自动字幕的用户在自己的电脑运行。保持回环监听，不要将录制服务作为公共接口部署。
+- 静态网站提供网页文件、内置素材、许可文件和本机环境下载包。本机服务由每位需要拉流或本地自动字幕的用户在自己的电脑运行。保持回环监听，不要将录制服务作为公共接口部署。
 
 ### 录制分段的连续播放和导出
 
@@ -242,7 +248,7 @@ python3 build.py
 
 ### 打包本机拉流环境
 
-在 macOS 上准备 Xcode Command Line Tools、Python 3.9+、Pillow、NSIS 3 和 7-Zip。在 `轻剪/` 下运行 `python3 package_runtime.py`，再运行 `python3 tests/installers.py` 验证产物。构建时按固定 SHA-256 校验 Python 和 FFmpeg 依赖，默认缓存目录为 `.runtime-cache/`，可用首个参数替换。缓存中如有哈希匹配的旧版便携 ZIP，仅复用其中的运行库和许可。服务代码与安装器始终从源码重新构建。修改 `installer/`、`server.py`、`recorder.py` 、`pair.html`、`speech.py`、`speech.html` 或 `monitor.html` 后应重新打包。发布新版本时递增构建脚本内的 VERSION。
+在 macOS 上准备 Xcode Command Line Tools、Python 3.9+、Pillow、CMake、LLVM-MinGW（本次使用 20261215 UCRT，bin 目录加入 PATH）、NSIS 3 和 7-Zip。在 `轻剪/` 下运行 `python3 package_runtime.py`，再运行 `python3 tests/installers.py` 验证产物。构建时按固定 SHA-256 校验 Python 和 FFmpeg 依赖，默认缓存目录为 `.runtime-cache/`，可用首个参数替换。缓存中如有哈希匹配的旧版便携 ZIP，仅复用其中的运行库和许可。服务代码与安装器始终从源码重新构建。修改 `installer/`、`server.py`、`recorder.py` 、`pair.html`、`speech.py`、`speech.html` 或 `monitor.html` 后应重新打包。发布新版本时递增构建脚本内的 VERSION。
 
 - Windows 10+ x64 使用 NSIS 中文向导，安装到当前用户的 `%LOCALAPPDATA%\Programs\QCut Recorder`。内置 Python 先执行 `--runtime --installed --check-install` 检查 FFmpeg 和必需文件，再写入协议、快捷方式和卸载信息。卸载仅清理安装清单内文件与本安装持有的协议。
 - macOS 12+ 使用 `pkgbuild` 和 `productbuild` 生成双架构 PKG，固定安装到 `/Applications/QCut Recorder.app`。升级前退出菜单栏服务。应用启动时选择对应架构的 Python 和 FFmpeg。安装脚本只尝试为本机图形会话的普通用户打开应用，不以 root 身份启动录制。菜单栏可以退出服务，移除应用即可卸载。

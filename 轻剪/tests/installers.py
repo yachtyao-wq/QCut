@@ -25,10 +25,10 @@ def check():
     hashes = {p.name:sha256(p.read_bytes()).hexdigest() for p in paths}
     lines = (downloads/'SHA256SUMS.txt').read_text().splitlines()
     assert hashes == {name:sha for sha,name in (line.split() for line in lines)}
-    for page in ['index.html','live.js']:
+    for page in ['index.html','live.js','transcription.js']:
         text = (root/page).read_text()
         for path in [win,mac]:
-            assert 'downloads/'+path.name in text
+            assert 'https://github.com/yachtyao-wq/QCut/releases/download/v2.2.0/'+path.name in text
     for path in [win,mac]:
         with ZipFile(path.with_suffix('.zip')) as archive:
             assert archive.namelist() == [path.name]
@@ -37,7 +37,9 @@ def check():
         winroot = Path(tmp)/'win'
         run(['7z','x','-o'+str(winroot),win],check=True,capture_output=True)
         check_service(winroot)
-        for path in ('runtime/python.exe','runtime/ffmpeg.exe','Uninstall.exe'):
+        assert sha256((winroot/'runtime/ggml-small-q5_1.bin').read_bytes()).hexdigest() == (
+            'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb')
+        for path in ('runtime/python.exe','runtime/ffmpeg.exe','runtime/whisper-cli.exe','Uninstall.exe'):
             with (winroot/path).open('rb') as f:
                 assert f.read(2)==b'MZ'
         assert '..\\service' in (winroot/'runtime/python314._pth').read_text().splitlines()
@@ -58,9 +60,11 @@ def check():
         assert set(archs) == {'arm64','x86_64'}
         resources = app/'Contents/Resources'
         check_service(resources)
+        assert sha256((resources/'runtime/ggml-small-q5_1.bin').read_bytes()).hexdigest() == (
+            'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb')
         for arch in ('aarch64','x86_64'):
             runtime = resources/'runtime'/arch
-            for name in ['bin/python3.14','ffmpeg']:
+            for name in ['bin/python3.14','ffmpeg','whisper-cli']:
                 assert os.access(runtime/name,os.X_OK)
             for module in ['math','pyexpat']:
                 assert list((runtime/'lib/python3.14/lib-dynload').glob(module+'.*.so'))

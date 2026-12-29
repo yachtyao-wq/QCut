@@ -23,6 +23,7 @@ async function run(){
     let bytes=0
     await p.context().route(base+'/**',async route=>{
       const req=route.request(),s=new URL(req.url()).pathname
+      if(s==='/api/forget')return route.fulfill({headers:{'access-control-allow-origin':'*'},json:{ok:true}})
       if(s==='/speech.html')return route.fulfill({path:path.join(root,'speech.html')})
       if(s==='/api/profile')return route.fulfill({json:{token:'only_for_tests',host:'service.invalid',model:'demo'}})
       if(s==='/api/speech'){
@@ -121,8 +122,35 @@ async function run(){
     assert.match(txt,/00:00:01,100 --> 00:00:02,000/)
     assert.match(txt,/修改后的江边/)
     await p.click('#autoCue')
+    let calls=0
+    await p.route('https://dashscope.aliyuncs.com/**',async route=>{
+      const req=route.request(),data=req.postDataJSON()
+      assert.equal(req.headers().authorization,'Bearer test_private_key')
+      assert.equal(data.model,'fun-asr-flash-2026-06-15')
+      assert.match(data.input.messages.at(-1).content[0].input_audio.data,/^data:audio\/wav;base64,UklG/)
+      calls++
+      return route.fulfill({headers:{'access-control-allow-origin':'*'},json:{output:{text:'本地，测试。',sentence:{
+        sentence_end:true,text:'本地，测试。',words:[
+          {begin_time:200,end_time:700,text:'本地',punctuation:'，'},
+          {begin_time:750,end_time:1500,text:'测试',punctuation:'。'}
+        ]}}}})
+    })
+    await p.click('#asrConfig')
+    assert.equal(await p.inputValue('#cloudProvider'),'fun')
+    await p.fill('#cloudKey','test_private_key')
+    await p.click('#cloudSave')
+    assert.equal(calls,0)
+    assert.equal(await p.inputValue('#cloudKey'),'')
+    await p.click('#asrRun')
+    await p.waitForFunction(()=>!$('#asrReview').hidden)
+    assert.equal(calls,1)
+    assert.match(await p.inputValue('#asrText'),/00:00:01,200 --> 00:00:01,700/)
+    await p.click('#asrRevoke')
+    assert(await p.isDisabled('#asrRun'))
     const popup=p.waitForEvent('popup')
     await p.click('#asrConfig')
+    await p.selectOption('#cloudProvider','local')
+    await p.click('#cloudSave')
     const win=await popup
     await win.fill('#api','https://service.invalid/v1/audio/transcriptions')
     await win.fill('#model','demo')

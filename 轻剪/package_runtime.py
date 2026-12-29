@@ -12,7 +12,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 from PIL import Image
 
-VERSION = '2.1.0'
+VERSION = '2.2.0'
 SRC = Path(__file__).resolve().parent / 'installer'
 
 
@@ -127,6 +127,7 @@ Unmodified upstream executables. Python search path configured for the local ser
 def windows(tmp):
     root = tmp/'payload'
     payload(root, True)
+    bundle_asr(root, windows=True)
     Image.open(ROOT/'assets/yangshipin.png').convert('RGBA').save(
         tmp/'QCut.ico', sizes=[(16,16), (32,32), (48,48)])
     shutil.copy(SRC/'windows.nsi', tmp)
@@ -139,6 +140,56 @@ def windows(tmp):
     return tmp/'qcut-windows-x64.exe'
 
 
+def bundle_asr(data, windows=False):
+    """Compile a CPU-only CLI with no separately installed runtime."""
+    model = fetch('small.bin',
+        'https://huggingface.co/ggerganov/whisper.cpp/resolve/c521a4b02f422512d734391fdf08bb08c0862f68/ggml-small-q5_1.bin',
+        'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb')
+    archive = fetch('whisper.tar.gz','https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.8.3',
+                    '870ba21409cdf66697dc4db15ebdb13bc67037d76c7cc63756c81471d8f1731a')
+    license_file = fetch('whisper-model-LICENSE','https://raw.githubusercontent.com/openai/whisper/main/LICENSE',
+                         'b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d')
+    shutil.copyfile(model, data/'runtime/ggml-small-q5_1.bin')
+    shutil.copyfile(license_file, data/'licenses/whisper-model-LICENSE')
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(['tar','-xzf',archive,'-C',tmp],check=True)
+        src = Path(tmp)/'whisper.cpp-1.8.3'
+        shutil.copyfile(src/'LICENSE', data/'licenses/whisper.cpp-LICENSE')
+        targets = [('x86_64','')] if windows else [('arm64','aarch64'),('x86_64','x86_64')]
+        for arch, folder in targets:
+            build = Path(tmp)/arch
+            if windows:
+                # Use UTF-8 for Chinese user paths and vocabulary on Windows.
+                cli = src/'examples/cli'
+                shutil.copyfile(SRC/'whisper.manifest',cli/'whisper.manifest')
+                (cli/'utf8.rc').write_text('1 24 "whisper.manifest"\n')
+                with (cli/'CMakeLists.txt').open('a') as cm:
+                    cm.write('\ntarget_sources(whisper-cli PRIVATE utf8.rc)\n')
+                with (src/'examples/common.cpp').open() as f:
+                    common = f.read()
+                (src/'examples/common.cpp').write_text('#include <algorithm>\n'+common)
+                shutil.copyfile(Path(shutil.which('x86_64-w64-mingw32-clang')).parents[1]/'LICENSE.TXT',
+                                data/'licenses/llvm-mingw-LICENSE.txt')
+                target = ['-DCMAKE_SYSTEM_NAME=Windows','-DCMAKE_SYSTEM_PROCESSOR=x86_64',
+                          '-DCMAKE_C_COMPILER=x86_64-w64-mingw32-clang',
+                          '-DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-clang++',
+                          '-DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres',
+                          '-DCMAKE_EXE_LINKER_FLAGS=-static']
+            else:
+                target = ['-DCMAKE_OSX_ARCHITECTURES='+arch,'-DCMAKE_SYSTEM_NAME=Darwin',
+                          '-DCMAKE_SYSTEM_PROCESSOR='+arch,'-DCMAKE_OSX_DEPLOYMENT_TARGET=12.0']
+            subprocess.run(['cmake','-S',src,'-B',build,*target,'-DCMAKE_BUILD_TYPE=Release',
+                            '-DBUILD_SHARED_LIBS=OFF','-DGGML_NATIVE=OFF','-DGGML_METAL=OFF',
+                            '-DGGML_OPENMP=OFF','-DGGML_BLAS=OFF','-DWHISPER_BUILD_TESTS=OFF',
+                            '-DGGML_AVX2=OFF','-DGGML_FMA=OFF','-DGGML_F16C=OFF','-DGGML_AVX=OFF'],check=True)
+            subprocess.run(['cmake','--build',build,'-j','6','--target','whisper-cli'],check=True)
+            binary = 'whisper-cli.exe' if windows else 'whisper-cli'
+            shutil.copy(build/'bin'/binary, data/'runtime'/folder/binary)
+    with (data/'licenses/SOURCES.txt').open('a') as f:
+        print('whisper.cpp v1.8.3 https://github.com/ggml-org/whisper.cpp/tree/v1.8.3',file=f)
+        print('Whisper Small Q5_1 https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-small-q5_1.bin',file=f)
+
+
 def mac(tmp):
     app = tmp/'root/Applications/QCut Recorder.app'
     contents = app/'Contents'
@@ -146,6 +197,7 @@ def mac(tmp):
     bin_dir = contents/'MacOS'
     bin_dir.mkdir(parents=True)
     payload(data, False)
+    bundle_asr(data)
     logo = Image.open(ROOT/'assets/yangshipin.png').convert('RGBA')
     logo.resize((1024,1024), Image.LANCZOS).save(data/'QCut.icns')
     binary = bin_dir/'QCut Recorder'
@@ -168,7 +220,7 @@ def mac(tmp):
     if identity:
         sign += ['--timestamp','--options','runtime']
         for path in sorted((data/'runtime').rglob('*')):
-            if path.name in ('python3.14','ffmpeg') or path.suffix in ('.so','.dylib'):
+            if path.name in ('python3.14','ffmpeg','whisper-cli') or path.suffix in ('.so','.dylib'):
                 if path.is_file():
                     subprocess.run(sign+[path],check=True)
     subprocess.run(sign+[app],check=True)
@@ -189,15 +241,15 @@ def mac(tmp):
     xml = ET.parse(tmp/'distribution.xml')
     dist = xml.getroot()
     dist.find('options').set('hostArchitectures','arm64,x86_64')
-    ET.SubElement(dist,'title').text='央视频轻剪录制服务'
+    ET.SubElement(dist,'title').text='央视频轻剪 · 拉流录制与离线字幕'
     ET.SubElement(dist,'domains',enable_anywhere='false',enable_currentUserHome='false',enable_localSystem='true')
     os_version = ET.SubElement(ET.SubElement(dist,'volume-check'),'allowed-os-versions')
     ET.SubElement(os_version,'os-version',min='12.0')
     resources = tmp/'pages'
     resources.mkdir()
     for tag, text in [
-        ('welcome','安装 QCut Recorder 到“应用程序”，用于央视频轻剪本机拉流录制与自动字幕。包含 Python 和 FFmpeg。安装完成后会尝试为当前登录用户启动服务。\n\n升级前请停止录制，等待分段导入完成，再退出旧服务。不会删除工程和录制文件。'),
-        ('conclusion','请返回央视频轻剪，点击“开始录制”或“重试连接”，核对网站来源后允许连接。\n\n若菜单栏未显示“轻剪”，请在“应用程序”中打开 QCut Recorder。结束录制后可从“轻剪”菜单退出服务。')]:
+        ('welcome','安装 QCut Recorder 到“应用程序”，用于央视频轻剪本机拉流录制与自动字幕。包含 Python、FFmpeg、whisper.cpp 和 Whisper Small 多语言模型。离线识别无需密钥，音频留在本机。安装完成后会尝试为当前登录用户启动服务。\n\n升级前请停止录制，等待分段导入完成，再退出旧服务。不会删除工程和录制文件。'),
+        ('conclusion','请返回新版央视频轻剪，在“字幕 → 自动识别”选择“本地离线识别”。如需拉流，点击“开始录制”或“重试连接”，核对网站来源后允许连接。\n\n若菜单栏未显示“轻剪”，请在“应用程序”中打开 QCut Recorder。结束录制后可从“轻剪”菜单退出服务。')]:
         (resources/(tag+'.txt')).write_text(text,encoding='utf-8-sig')
         ET.SubElement(dist,tag,file=tag+'.txt', **{'mime-type':'text/plain'})
     xml.write(tmp/'distribution.xml',encoding='utf-8',xml_declaration=True)
@@ -217,14 +269,15 @@ if __name__=='__main__':
     CACHE.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=DEST) as temp:
         folder = Path(temp)
-        files = [windows(folder),mac(folder)]
+        mac_only = os.getenv('QJ_MAC_ONLY') == '1'
+        files = [mac(folder)] if mac_only else [windows(folder),mac(folder)]
         # Bookmarked ZIP URLs return a single native installer, never a raw runtime.
         for path in files.copy():
             archive = path.with_suffix('.zip')
             with ZipFile(archive,'w',ZIP_STORED) as z:
                 z.write(path,path.name)
             files.append(archive)
-        manifest = folder/'SHA256SUMS.txt'
+        manifest = folder/('SHA256SUMS-macos.txt' if mac_only else 'SHA256SUMS.txt')
         manifest.write_text(''.join(digest(f)+'  '+f.name+'\n' for f in files))
         for path in files+[manifest]:
             print(path.name, path.stat().st_size, digest(path), flush=True)

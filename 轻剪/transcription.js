@@ -3,20 +3,183 @@ const transcription=(()=>{
   const base='http://127.0.0.1:19372'
   let profile
   const profiles=new Map()
+  // Only trusted local copies offer direct key entry. Hosted editors retain
+  // the separate loopback authorization window and never handle the secret.
+  const direct=location.protocol==='file:' || location.origin===base || location.origin==='http://localhost:19372'
+  const funModel='fun-asr-flash-2026-06-15'
+  const funUrl='https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation'
+
+  function cloudSettings(){
+    return `<div id="asrCloud" class="formatGrid" hidden>
+      <label class="wide">服务商<select id="cloudProvider">
+        <option value="fun">阿里云百炼 · 北京（国内推荐）</option>
+        <option value="compatible">自定义 · OpenAI 兼容转写</option>
+        <option value="local">本机转发 · 兼容转写接口</option>
+      </select></label>
+      <div class="formatNote" id="cloudHelp"></div>
+      <label class="wide">完整 API 地址<input type="url" id="cloudUrl" autocomplete="off" spellcheck="false" placeholder="https://…/v1/audio/transcriptions"></label>
+      <label class="wide">模型<input id="cloudModel" type="text" maxlength="120" autocomplete="off" spellcheck="false" placeholder="填写语音转写模型 ID"></label>
+      <label class="wide">API Key<input id="cloudKey" type="password" maxlength="2048" autocomplete="new-password" placeholder="粘贴服务商提供的密钥"></label>
+      <div class="wide" id="cloudPrivacy">请核对接口域名。密钥仅保留在当前页面内存中，刷新或移除配置即清除。测试或识别时，浏览器会直接向服务商发送密钥和音频。</div>
+      <div class="formatNote invalid" id="cloudError" role="alert" hidden></div>
+      <button id="cloudBack">返回</button><button id="cloudSave" class="primary">使用此配置</button>
+    </div>`
+  }
+
+  function setupCloud(preview,status){
+    const panel=$('#asrCloud'),main=$('#asr'),provider=$('#cloudProvider'),url=$('#cloudUrl')
+    const model=$('#cloudModel'),key=$('#cloudKey'),save=$('#cloudSave'),error=$('#cloudError')
+    const title=$('dialog h2')
+    function toggle(show){
+      key.value=''
+      panel.hidden=!show
+      main.hidden=show
+      title.textContent=show?'配置字幕识别 API':'自动字幕'
+      dialog.scrollTop=0
+      if(show){provider.value='fun';provider.onchange()}
+      else $('#asrConfig').focus()
+    }
+    $('#asrConfig').onclick=()=>toggle(true)
+    $('#cloudBack').onclick=()=>toggle(false)
+    provider.onchange=()=>{
+      const fun=provider.value==='fun',local=provider.value==='local'
+      error.hidden=true
+      key.value=''
+      url.value=fun?funUrl:''
+      model.value=fun?funModel:''
+      url.readOnly=model.readOnly=fun
+      for(const el of [url,model,key])el.parentElement.hidden=local
+      $('#cloudPrivacy').hidden=local
+      save.textContent=local?'打开本机设置':'使用此配置'
+      $('#cloudHelp').innerHTML=fun?
+        '推荐 Fun-ASR-Flash，支持中文和字词时间戳，可按时间生成字幕。请在<a href="https://bailian.console.aliyun.com/" target="_blank" rel="noopener noreferrer">百炼控制台</a>选择华北 2（北京），开通模型服务并创建 API Key。下方只需填写密钥。':
+        local?'通过 QCut Recorder 2.1 或更高版本转发请求。密钥仅保留在本机服务内存中，授权有效期 1 小时。':
+        '请使用允许浏览器跨域请求的 HTTPS 语音转写接口。生成字幕需要 verbose_json 和带秒级起止时间的 segments。聊天接口不适用。'
+    }
+    save.onclick=async()=>{
+      error.hidden=true
+      if(provider.value==='local'){
+        save.disabled=provider.disabled=$('#cloudBack').disabled=true
+        try{
+          // An empty revocation has no token to remove. Older recorders lack this route.
+          const check=await fetch(base+'/api/forget',{method:'POST',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(3000)})
+          if(!check.ok||!(await check.json()).ok)throw Error()
+          if(panel.isConnected&&!panel.hidden&&dialog.open){toggle(false);configure(preview,status)}
+        }catch{
+          error.textContent='未检测到支持字幕的本机服务。请启动 QCut Recorder 2.1，或选择阿里云百炼直接连接。'
+          error.hidden=false
+        }finally{save.disabled=provider.disabled=$('#cloudBack').disabled=false}
+        return
+      }
+      try{
+        const fun=provider.value==='fun'
+        const endpoint=fun?funUrl:url.value.trim(),id=fun?funModel:model.value.trim()
+        if(!URL.canParse(endpoint))throw Error('请填写完整的 HTTPS 转写地址')
+        const u=new URL(endpoint)
+        if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.pathname==='/')
+          throw Error('需要 HTTPS 接口路径，不能包含账号、密码或查询参数')
+        if(!/^[!-~]{1,120}$/.test(id))throw Error('请检查模型 ID')
+        if(!/^[!-~]+$/.test(key.value.trim()))throw Error('请填写有效的 API Key，不含 Bearer 前缀或空格')
+        profile={token:Symbol(),host:u.host,model:id,url:u.href,key:key.value.trim(),fun}
+        profiles.set(profile.token,profile)
+        toggle(false)
+        preview()
+      }catch(e){error.textContent=e.message;error.hidden=false}
+    }
+    url.oninput=()=>{key.value=''}
+    dialog.addEventListener('close',()=>{key.value=''},{once:true})
+  }
+
+  // Fun-ASR Flash may return one long sentence. Use word boundaries for
+  // readable cues, converting milliseconds to seconds before timeline offsets.
+  function funResult(output){
+    if(typeof output?.text!=='string')throw Error('百炼未返回有效的转写结果')
+    const s=output.sentence,segments=[]
+    const transcript={text:output.text,segments}
+    if(!s||s.sentence_end===false||s.text!==output.text)return transcript
+    const words=s.words||[]
+    const parts=words.map(w=>w.text+(w.punctuation||''))
+    function add(a,b,text){
+      if(text.trim())segments.push({start:a/1000,end:b/1000,text:text.trim()})
+    }
+    if(!words.length||parts.join('').trim()!==s.text.trim()||
+       words.some(w=>!Number.isFinite(w.begin_time)||!Number.isFinite(w.end_time))){
+      if(Number.isFinite(s.begin_time)&&Number.isFinite(s.end_time))add(s.begin_time,s.end_time,s.text)
+      return transcript
+    }
+    let start=words[0].begin_time,line=''
+    words.forEach((w,i)=>{
+      line+=parts[i]
+      const next=words[i+1]
+      if(!next||/[。！？!?，,；;.]$/.test(line.trim())||next.begin_time-w.end_time>600||
+         w.end_time-start>=5000||line.length>=24){
+        add(start,w.end_time,line)
+        start=next?.begin_time
+        line=''
+      }
+    })
+    return transcript
+  }
+
+  async function cloudSend(body,language,prompt,signal,service){
+    const headers={Authorization:'Bearer '+service.key}
+    const {model,fun}=service
+    let payload
+    if(fun){
+      const data=await new Promise((resolve,reject)=>{
+        const reader=new FileReader()
+        reader.onload=()=>resolve(reader.result)
+        reader.onerror=()=>reject(Error('无法读取音频'))
+        reader.readAsDataURL(new Blob([body],{type:'audio/wav'}))
+      })
+      const messages=[]
+      if(prompt)messages.push({role:'user',content:[{type:'input_text',text:prompt}]})
+      messages.push({role:'user',content:[{type:'input_audio',input_audio:{data}}]})
+      const parameters={format:'wav',sample_rate:'16000'}
+      if(language)parameters.language_hints=[language]
+      headers['Content-Type']='application/json'
+      payload=JSON.stringify({model,input:{messages},parameters})
+    }else{
+      payload=new FormData()
+      payload.append('file',new Blob([body],{type:'audio/wav'}),'part.wav')
+      payload.append('model',model)
+      payload.append('response_format','verbose_json')
+      if(language)payload.append('language',language)
+      if(prompt)payload.append('prompt',prompt)
+    }
+    let resp
+    try{
+      resp=await fetch(service.url,{method:'POST',headers,body:payload,credentials:'omit',redirect:'error',
+        referrerPolicy:'no-referrer',cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(100000)].filter(Boolean))})
+    }catch{
+      throw Error('连接失败，请检查网络和接口跨域权限。兼容转写接口也可通过本机服务连接。')
+    }
+    if([401,403].includes(resp.status))throw Error('鉴权失败，请核对 API Key、地域和模型权限')
+    if(resp.status===429)throw Error('服务限流或额度不足，请检查账户')
+    if(!resp.ok)throw Error('识别失败（HTTP '+resp.status+'），请核对接口地址和模型')
+    const result=await resp.json().catch(()=>null)
+    if(!result||result.error||result.code)throw Error('服务返回异常，请检查模型和接口协议')
+    if(fun)return funResult(result.output)
+    if(!Array.isArray(result.segments)&&typeof result.text!=='string')throw Error('未收到转写文本，请检查接口格式')
+    return {text:result.text,segments:(result.segments||[]).map(s=>({start:Number(s.start),end:Number(s.end),text:String(s.text||'')}))}
+  }
+
   async function revoke(){
     if(!profile)return
-    const token=profile.token
+    const {token,url}=profile
+    if(url)profile.key=""
     profiles.delete(token)
     profile=Array.from(profiles.values()).at(-1)
+    if(url)return
     try{
       const r=await fetch(base+'/api/forget',{method:'POST',redirect:'error',credentials:'omit',headers:{'X-QJ-Key':token}})
       if(!r.ok)throw Error()
     }catch{toast('网页已移除配置。本机服务未确认撤销，可退出服务清除授权。')}
   }
-  function configure(show,info){
-    const popup=window.open(base+'/speech.html','_blank','popup,width=520,height=620')
+  function configure(show,info,offline=false){
+    const popup=window.open(base+'/speech.html'+(offline?'#offline':''),'_blank','popup,width=520,height=620')
     if(!popup)return info.textContent='请允许弹窗，启动新版 QCut Recorder 后重试'
-    info.textContent='请在本机窗口核对来源并配置。若无法打开，请安装或启动新版 QCut Recorder。'
+    info.textContent=offline?'请在本机窗口点击「允许本地识别」。':'请在本机窗口核对来源并配置。'
     function receive(e){
       if(e.source!==popup || e.origin!==base || e.data!=='qc-speech-ready')return
       window.removeEventListener('message',receive)
@@ -24,7 +187,8 @@ const transcription=(()=>{
       port1.onmessage=ev=>{
         port1.close()
         popup.close()
-        if(!info.isConnected)return
+        if(!info.isConnected||!dialog.open||$('#asrConfig').disabled)return
+        if(offline&&!ev.data?.offline)return info.textContent="请更新带离线模型的录制服务"
         profile=ev.data
         profiles.set(profile.token,profile)
         show()
@@ -46,7 +210,7 @@ const transcription=(()=>{
       quiet=power<step*.00004?quiet+1:0
       if(quiet===10)return Math.round((i+5*step)/mix.sampleRate*1000)/1000
     }
-    return 90
+    return mix.duration
   }
   async function wav(mix,length=mix.duration){
     const ctx=new OfflineAudioContext(1,Math.max(1,Math.round(length*16000)),16000)
@@ -63,6 +227,7 @@ const transcription=(()=>{
     return peak>1/32767?out.buffer:null
   }
   async function send(body,language,prompt,signal,service){
+    if(service.url)return cloudSend(body,language,prompt,signal,service)
     const resp=await fetch(base+'/api/speech',{method:'POST',redirect:'error',cache:'no-store',credentials:'omit',signal,body,
       headers:{'Content-Type':'audio/wav','X-QJ-Key':service.token,'X-QJ-Language':language,'X-QJ-Prompt':encodeURIComponent(prompt)}})
     const data=await resp.json()
@@ -73,10 +238,15 @@ const transcription=(()=>{
     const io=studio.range(),c=current(),p=project
     const ranges=[...(io?[['入出点区间',io]]:[]),...(c && !isText(c.track)?[['所选片段时段',[c.start,end(c)]]]:[]),['完整时间线',[0,duration()]]]
     const tracks=project.tracks.flatMap((t,i)=>!isText(i)&&!t.hidden&&!t.mute?[[i,trackName(i)]]:[])
-    modal('自动字幕',`<div class="formatGrid" id="asr">
-      <div class="wide" id="asrSetup"><button id="asrConfig">配置 API · 本机窗口</button>
+    modal('自动字幕',`${direct?cloudSettings():''}<div class="formatGrid" id="asr">
+      <div class="wide" id="asrSetup"><div class="qcTools"><button id="asrOffline">本地离线识别</button><button id="asrConfig">${direct?"配置公有云 AI API":"配置 API · 本机窗口"}</button></div>
+      <div id="asrDownloads">
+        <span>录制与离线字幕安装包</span>
+        <a download href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.0/qcut-windows-x64.exe">Windows x64 · EXE</a>
+        <a download href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.0/qcut-macos.pkg">macOS · PKG</a>
+      </div>
       <select id="asrProfiles" aria-label="选择已授权的服务"></select>
-      <div class="qcTools"><button id="asrCheck">发送 1 秒测试音</button><button id="asrRevoke">撤销授权</button></div>
+      <div class="qcTools"><button id="asrCheck">发送 1 秒测试音</button><button id="asrRevoke">移除配置</button></div>
       <div id="asrService"  class="hint"></div></div>
       <label>识别区间<select id="asrRange">${choices(ranges.map(([name],i)=>[i,name]),0)}</select></label>
       <label>音频来源<select id="asrSource">${choices([['mix','可听混音'],...tracks,...(c&&source(c)?.file&&source(c).kind!=='image'?[['raw','所选片段原声（忽略静音）']]:[])],'mix')}</select></label>
@@ -89,29 +259,44 @@ const transcription=(()=>{
       <textarea rows="7" id="asrText" aria-label="识别结果"></textarea>
       <select id="asrDest" aria-label="目标轨道">${choices([['new','新增字幕轨'],...subtitles.tracks()],'new')}</select>
       <select id="asrMode" aria-label="写入方式"><option value="fill">只补空白</option><option value="replace">替换区间内未校对的整句</option></select>
-      <button id="asrApply" class="primary">写入校对后的结果</button></div></div>
-      <p class="hint">首次使用请启动新版 QCut Recorder。仅支持兼容的同步转写接口。关闭窗口会停止后续发送，已提交的请求可能仍计费。</p>`)
+      <button id="asrApply" class="primary">写入校对后的结果</button></div>
+      <div class="hint wide">${direct?"本地识别使用 Whisper Small，无需密钥。公有云推荐百炼 Fun-ASR-Flash。":"请先启动新版 QCut Recorder。"}关闭窗口会停止后续分段，已提交的云端请求可能仍计费。</div></div>`)
     const info=$('#asrInfo'),status=$('#asrStatus'),body=$('#asrText'),go=$('#asrRun'),review=$('#asrReview')
     const bounds=()=>ranges[+$('#asrRange').value][1]
     let controller,done=[],at,service,lockedRange
     function preview(){
       const [a,b]=bounds()
-      at=a;done=[];review.hidden=true;status.textContent='';go.textContent='确认发送并识别'
+      at=a;done=[];review.hidden=true;status.textContent=''
       const list=$('#asrProfiles')
       list.hidden=profiles.size<2
       list.innerHTML=choices(Array.from(profiles.values(),(p,i)=>[i,p.host+' · '+p.model]),Array.from(profiles.values()).indexOf(profile))
       $('#asrCheck').disabled=$('#asrRevoke').disabled=!profile
-      $('#asrService').textContent=profile?profile.host+' · '+profile.model:'未授权 · 密钥仅在本机服务内存中使用'
+      $('#asrService').textContent=profile?profile.host+' · '+profile.model:direct?'请选择本地模型或公有云服务':'未授权 · 密钥仅在本机服务内存中使用'
+      go.textContent=profile?.offline?'开始本地识别':'确认发送并识别'
       info.textContent=subtitles.stamp(a)+' — '+subtitles.stamp(b)+'\n将向 '+(profile?.host||'所选服务')+' 提交最多 '+round(b-a)+' 秒音频'+($('#asrPrompt').value?'及专有词':'')+'，可能产生费用。外部服务会收到这些数据。'
+      if(!profile)info.textContent=subtitles.stamp(a)+' — '+subtitles.stamp(b)+'\n请先选择识别方式。'
+      if(profile?.offline)info.textContent=subtitles.stamp(a)+' — '+subtitles.stamp(b)+'\n将在本机处理 '+round(b-a)+' 秒音频，无需联网，不上传音频或专有词。'
       if($('#asrSource').value==='raw')info.textContent+='\n原声会忽略轨道静音、隐藏和音量调整，仅发送所选片段。'
       go.disabled=!profile||!(b>a)
     }
-    $('#asrConfig').onclick=()=>configure(preview,status)
+    $('#asrOffline').onclick=async e=>{
+      const btn=e.currentTarget
+      btn.disabled=true
+      try{
+        const check=await fetch(base+'/api/offline-status',{method:'POST',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(3000)})
+        if(!check.ok||!(await check.json()).offline)throw Error()
+        if(dialog.open&&info.isConnected&&!controller&&!$('#asr').hidden)configure(preview,status,true)
+      }catch{
+        status.textContent='未检测到离线模型。请先停止录制并退出旧服务，从上方下载对应系统的安装包，安装并启动 QCut Recorder 后重试。'
+      }finally{btn.disabled=!!controller}
+    }
+    if(direct)setupCloud(preview,status)
+    else $('#asrConfig').onclick=()=>configure(preview,status)
     $('#asrProfiles').onchange=e=>{profile=Array.from(profiles.values())[+e.target.value];preview()}
     $('#asrRevoke').onclick=()=>{revoke();preview()}
     $('#asrCheck').onclick=async e=>{
       const service=profile
-      if(!confirm('向 '+service.host+' 发送一秒本机合成测试音？不含工程音频，服务商可能收费。'))return
+      if(!service.offline&&!confirm('向 '+service.host+' 发送一秒本机合成测试音？不含工程音频，服务商可能收费。'))return
       const btn=e.currentTarget
       btn.disabled=true
       try{
@@ -119,7 +304,7 @@ const transcription=(()=>{
         const data=buf.getChannelData(0)
         for(let i=0;i<data.length;i++)data[i]=.06*Math.sin(i*Math.PI/20)
         const response=await send(await wav(buf),'zh','',undefined,service)
-        status.textContent=response.segments?.length?'接口连通，已收到时间戳':'接口连通，测试音未返回分句。请用短语音验证时间戳。'
+        status.textContent=service.offline?'本机模型运行正常，测试音未使用工程素材。':response.segments?.length?'接口连通，已收到时间戳':'接口连通，测试音未返回分句。请用短语音验证时间戳。'
       }catch(err){status.textContent=err.message}
       finally{btn.disabled=!!controller||!profile}
     }
@@ -143,15 +328,16 @@ const transcription=(()=>{
       service=profile
       const {signal}=controller=new AbortController()
       const check=()=>{if(signal.aborted||p!==project||!info.isConnected||!dialog.open)throw Error('已取消')}
-      const fields=$$('#asrConfig,#asrRevoke,#asrProfiles,#asrCheck,#asrRange,#asrLanguage,#asrPrompt,#asrSource')
+      const fields=$$('#asrOffline,#asrConfig,#asrRevoke,#asrProfiles,#asrCheck,#asrRange,#asrLanguage,#asrPrompt,#asrSource')
       fields.forEach(el=>el.disabled=true);go.textContent='取消识别';review.hidden=true
       try{
         while(at<b){
-          let stop=Math.min(b,round(at+90))
-          status.textContent='识别中 · '+subtitles.stamp(at)+' — '+subtitles.stamp(stop)
+          // Keep Flash below the one-minute streaming threshold.
+          let stop=Math.min(b,round(at+(service.fun?55:90)))
+          status.textContent=(service.offline?'本地识别中 · ':'识别中 · ')+subtitles.stamp(at)+' — '+subtitles.stamp(stop)
           const buffer=await mixAudio(check,at,stop,item=>src==='mix'||item.track===+src,src==='raw'?c:null)
           check()
-          if(buffer && stop<b)stop=round(at+cutPoint(buffer))
+          if(buffer && stop<b)stop=Math.min(stop,round(at+cutPoint(buffer)))
           const sound=buffer && await wav(buffer,stop-at)
           check()
           if(sound){
@@ -168,7 +354,7 @@ const transcription=(()=>{
         }
         status.textContent=done.length?'识别完成，请检查时间码与正文。':'未检测到可用语音或字幕'
       }catch(e){
-        status.textContent=(signal.aborted?'已取消':e.message)+' · 重试前请核对计费，仅重试未完成部分。'
+        status.textContent=(signal.aborted?'已取消':e.message)+(service.offline?' · 可重试未完成部分。':' · 重试前请核对计费，仅重试未完成部分。')
       }finally{
         controller=null
         if(info.isConnected&&dialog.open){
