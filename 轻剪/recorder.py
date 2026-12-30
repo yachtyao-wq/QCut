@@ -19,7 +19,8 @@ HOST = '127.0.0.1'
 MAX_SEGMENT_SECONDS = 3600
 ROOT = Path(os.environ.get('QJ_RECORD_DIR') or Path.home() / 'Movies' / '轻剪录制').expanduser().resolve()
 LOCK = threading.Lock()
-current = None
+MAX_STREAMS = 3
+sessions = {}
 
 
 def ffmpeg_path():
@@ -83,6 +84,7 @@ class Recording:
         if not exe:
             raise ValueError('找不到 FFmpeg，请先安装 FFmpeg 或设置 QJ_FFMPEG。')
         self.session = session
+        self.target = data.get('target') if data.get('target') in ('V1','V2','V3','bin') else ''
         self.prefix = self.new_prefix()
         self.folder = ROOT / self.prefix
         self.seconds = data.get('seconds')
@@ -240,7 +242,8 @@ class Recording:
                     if free<0:
                         self.stop('磁盘空间不足，已停止录制。')
                     elif self.total_bytes:
-                        self.remaining=int(free*(now-self.start)/self.total_bytes/60)
+                        rate = sum(r.total_bytes/max(.001,now-r.start) for r in sessions.values() if not r.closed)
+                        self.remaining = int(free/rate/60) if rate else None
                 except OSError:
                     self.stop('录制目录不可用，已停止录制。')
 
@@ -276,14 +279,23 @@ def select_segment(files,index):
     return files[index]
 
 
-def monitor(stop=False):
+def monitor(stop=False, folder=None):
     with LOCK:
-        if not current or current.closed:
+        active = [r for r in sessions.values() if not r.closed]
+        if not active:
             return {'active':False}
-        if stop:
-            current.stop()
-        return {'active':True,'count':len(current.files),'managed':current.managed,
-                'elapsed':int(time.monotonic()-current.start),'events':current.events}
+        now = time.monotonic()
+        streams = []
+        for r in active:
+            if stop and (folder is None or folder == r.folder.name):
+                r.stop()
+            streams.append(dict(folder=r.folder.name, target=r.target, count=len(r.files),
+                                elapsed=int(now-r.start), managed=r.managed, events=r.events[-3:],
+                                stopping=bool(r.stop_at), reconnecting=bool(r.lost_at)))
+        return dict(active=True, streams=streams, count=sum(r['count'] for r in streams),
+                    elapsed=max(r['elapsed'] for r in streams), managed=active[0].managed,
+                    events=active[0].events)
+
 
 def ffmpeg_ready():
     exe = ffmpeg_path()
@@ -298,21 +310,24 @@ def ffmpeg_ready():
 
 
 def dispatch(data):
-    global current
     action = data.get('action')
     if action == 'check':
         return {'available': ffmpeg_ready(), 'folder': str(ROOT),
-                'maxSegmentSeconds': MAX_SEGMENT_SECONDS,'recovery':True}
+                'maxSegmentSeconds': MAX_SEGMENT_SECONDS,'recovery':True, 'maxStreams':MAX_STREAMS}
     session = data.get('session')
     if not isinstance(session, str) or not re.fullmatch('[a-f0-9]{32}', session):
         raise ValueError('无效的录制会话')
     with LOCK:
-        if action == 'start' and (not current or current.session != session):
-            if current and not current.closed:
-                raise ValueError('本机正在录制另一路直播，请先停止该录制。')
-            current = Recording(session, data)
-        r = current
-        if not r or session != r.session:
+        r = sessions.get(session)
+        if action == 'start' and r is None:
+            # Reserve a slot under the same lock as process startup. Keep closed
+            # sessions until the next start; late downloads use the journal.
+            for key in [k for k, rec in sessions.items() if rec.closed]:
+                del sessions[key]
+            if len(sessions) >= MAX_STREAMS:
+                raise ValueError('本机最多同时录制三路直播，请先停止其中一路。')
+            r = sessions[session] = Recording(session, data)
+        if not r:
             if action not in ('status','segment','stop') or 'folder' not in data:
                 raise ValueError('录制会话已结束，请从本机录制目录导入已保存的 MP4。')
             folder, files = recover(session,data['folder'])
@@ -338,11 +353,14 @@ def dispatch(data):
 
 @atexit.register
 def shutdown():
-    if current and not current.closed:
-        with LOCK:
-            current.stop()
+    with LOCK:
+        pending = [r for r in sessions.values() if not r.closed]
+        for r in pending:
+            r.stop()
+    deadline = time.monotonic()+6
+    for r in pending:
         try:
-            current.proc.wait(timeout=6)
+            r.proc.wait(timeout=max(0,deadline-time.monotonic()))
         except subprocess.TimeoutExpired:
-            current.proc.kill()
-            current.proc.wait()
+            r.proc.kill()
+            r.proc.wait()

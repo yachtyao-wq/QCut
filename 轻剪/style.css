@@ -1839,7 +1839,10 @@ body.phoneEditor:not(.atHome) {
 .runtimeHelp a { font-size:13px; display:block; border-radius:6px; padding:9px 12px; text-decoration:none; color:var(--mint); background:#293b3d }
 .runtimeHelp a:first-child { background:var(--mint); color:#10201e; font-weight:600 }
 .runtimeHelp p { margin:9px 0 0; font-size:12px; color:#bcc7d1; line-height:1.65 }
-dialog:has(#liveForm) .actions { position:sticky; bottom:0; padding:8px 0; background:#26272d }
+dialog:has(#liveForm) .actions { position:sticky; bottom:-22px; padding:12px 0 16px; margin:6px 0 -16px; background:#26272d }
+.liveNotes { margin-top:12px; font-size:12px; color:#b4becc }
+.liveNotes summary { cursor:pointer }
+.liveNotes .hint { white-space:pre-line; user-select:text }
 #runtimeHelp:not([hidden]) ~ .hint { display:none }
 
 /* Local stream history shares the live dialog, without covering its controls. */
@@ -2076,4 +2079,41 @@ dialog:has(#liveSummary) { width:min(530px,95vw) }
   #asrSetup:has(#asrOptions[hidden]) #asrModes, #asrTarget { grid-template-columns: minmax(0,1fr) }
   #asrModes button { font-size: 13px; padding: 6px 2px; gap: 5px }
   #asrSetup:has(#asrOptions[hidden]) #asrModes button { flex-direction: row; justify-content: flex-start; text-align: left; padding: 14px }
+}
+
+#homeVersion { color: #a6b2c1; font-size: 12px; margin-left: 10px; font-variant-numeric: tabular-nums }
+#extraStreams:empty { display: none }
+#extraStreams > div { display: flex; align-items: center; gap: 8px; margin-top: 6px }
+#extraStreams input { min-width: 0 }
+#extraStreams button { flex: none }
+#liveForm #addStream { background: transparent; color: var(--mint); padding: 0 }
+#streamTargets { color: #bec6d2; font-size: 12px }
+#liveSummary { display: grid; gap: 8px }
+#liveSummary section { padding: 10px 13px; background: #191b20; border-radius: 7px; line-height: 1.75 }
+#liveSummary strong { color: var(--mint); font-variant-numeric: tabular-nums }
+#liveSummary .stopOne { color: #ff9595 }
+#liveSummary small, #liveSummary ~ p.hint { display: block; color: #afb7c4; white-space: pre-line }
+#liveSummary ~ .qcTools a { color: var(--mint); margin-left: auto }
+@media(max-width:520px){
+  .homeTop { flex-wrap: wrap; align-content: center }
+  .homeTop #localState { flex-basis: 100%; margin-top: 4px }
+}
+
+dialog:has(#tcTracks) { width:min(510px,94vw) }
+#tcTracks { display:grid; gap:8px }
+#tcTracks section {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:6px 12px;
+  border-radius:7px; background:#1e1f25; padding:12px
+}
+#tcTracks label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer }
+#tcTracks input[type=checkbox] { margin:0 7px 0 0; vertical-align:middle; accent-color:#33decb }
+#tcTracks input[type=text] { justify-self:end; font:14px monospace; text-align:center; width:136px }
+#tcTracks input[aria-invalid=true] { border-color:#ff8686 }
+#tcTracks small, #tcStatus { color:#b5bfca; font-size:12px; line-height:1.5 }
+#tcTracks output { color:#47dfcd; font-variant-numeric:tabular-nums; font-size:12px; text-align:right }
+@media(max-width:460px){
+  #tcTracks section { grid-template-columns:minmax(0,1fr) 128px; padding:9px }
+  #tcTracks input[type=text] { width:100% }
+  #tcTracks output { grid-column:1 / -1 }
+  #tcTracks small { grid-column:1 / -1 }
 }

@@ -2403,6 +2403,7 @@ const phoneEditor = (() => {
         }[key]
         options.push([symbol,label+' · '+(state[key]?on:off),()=>btn.click()])
       }
+      if(label.startsWith('V'))options.push(['between-vertical-start','视频轨道时码对齐',()=>timecodeAlignment.open()])
       menu(trigger,options)
     }
     row.append(trigger)

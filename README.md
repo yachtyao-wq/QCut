@@ -16,6 +16,12 @@ python3 server.py --open
 
 本版支持工程文件夹与自动恢复素材、素材库批量操作、音视频轨整组拖动、删除后吸附、视频轨抽帧、RTMP 边录边剪、字幕多选、本机字体与批量样式、启动页、历史项目、工程文件自动保存、独立音轨、波形、淡入淡出、逐帧剪辑、自动匹配工程参数及多编码导出。只想剪视频时，用桌面版 Chrome 打开源码包内的 `央视频轻剪.html` 即可。操作说明见包内的 `USER_GUIDE.md`。
 
+## 2.3.0 三路录制与视频时码对齐
+
+首页显示编辑器版本。多路拉流需要 QCut Recorder 2.3.0 或更高版本，旧服务可继续单路录制。开发时可以用本仓库的 `python3 server.py --open` 启动新版服务，也可以在构建双平台安装包后使用本地安装入口。
+
+在「轨道 → 视频轨道时码对齐」中核对各轨入点和预计移动帧数。`timecode.js` 读取 MP4、MOV 的首个 tmcd 样本，支持 29.97 和 59.94 跳帧时码。拉流分段无内嵌时码时采用本机时间估算，允许手动校正。按工程帧率对齐，每轨保留内部间距，可整体撤销。
+
 ## 2.2.3 自动字幕与本机服务
 
 本地识别会重新拼合模型在分句时拆开的多字节字符，避免读取字幕时中断。自动字幕窗口按识别方式、设置、进度和校对分步显示。中断后可先校对已完成的字幕，再从未完成的位置继续。新版网页兼容 2.2.2 录制服务，遇到旧版的通用识别错误时会缩短本地分段重试。云端请求不会自动重发。
@@ -24,11 +30,11 @@ python3 server.py --open
 
 Mac 菜单栏和 Windows 通知区域显示轻剪服务状态，点击可启动、停止或退出。升级时自动关闭空闲的已安装服务。请先完成录制、分段导入和字幕识别。若状态无法确认，请手动退出再安装。
 
-运行 `python3 package_runtime.py` 后可用 `python3 build.py --local-installers` 将本地 HTML 的安装入口指向同级 `downloads/`，分发时请保留该目录。默认构建使用 GitHub 上 2.2.3 的下载链接。可用 `QJ_WIN_SEED` 和 `QJ_MAC_SEED` 分别指定 2.2.0 的 EXE 和 PKG，校验通过后只复用运行库、模型和许可。Windows 托盘默认用 LLVM-MinGW 编译，也可用 `QJ_ZIG` 指定 Zig 可执行文件的绝对路径。
+运行 `python3 package_runtime.py` 后可用 `python3 build.py --local-installers` 将本地 HTML 的安装入口指向同级 `downloads/`，分发时请保留该目录。默认构建指向 GitHub 最新正式发布版。可用 `QJ_WIN_SEED` 和 `QJ_MAC_SEED` 分别指定 2.2.0 的 EXE 和 PKG，校验通过后只复用运行库、模型和许可。Windows 托盘默认用 LLVM-MinGW 编译，也可用 `QJ_ZIG` 指定 Zig 可执行文件的绝对路径。
 
 ## 录制与离线字幕
 
-[下载单文件编辑器](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/qcut.html) · [Windows 10+ x64](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/qcut-windows-x64.exe) · [macOS 12+ 双架构](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/qcut-macos.pkg) · [SHA-256 校验值](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/SHA256SUMS.txt)
+[下载单文件编辑器](https://github.com/yachtyao-wq/QCut/releases/latest/download/qcut.html) · [Windows 10+ x64](https://github.com/yachtyao-wq/QCut/releases/latest/download/qcut-windows-x64.exe) · [macOS 12+ 双架构](https://github.com/yachtyao-wq/QCut/releases/latest/download/qcut-macos.pkg) · [SHA-256 校验值](https://github.com/yachtyao-wq/QCut/releases/latest/download/SHA256SUMS.txt)
 
 使用 Chrome 打开编辑器，从启动页下载对应平台的安装包。升级前请先结束录制和字幕识别，等待分段导入完成。安装后运行 QCut Recorder，选「本地离线识别」并在授权页确认，音频仅在本机处理。也可从本地 HTML 直连公有云。
 
@@ -40,7 +46,7 @@ Mac 菜单栏和 Windows 通知区域显示轻剪服务状态，点击可启动�
 - `sound.js` 对每轨输出计量，再进入混音与监听。优先使用 AudioWorklet，受限时降级到双通道 AnalyserNode。离线测量以 48 kHz 双声道输出做 K 加权、400 ms 门控和四倍插值峰值估算，参考 [ITU-R BS.1770](https://www.itu.int/rec/R-REC-BS.1770/en)。每次读取 15 秒，跨块保存滤波状态。片段增益 `gainDb` 由预览、波形和导出共用。混音修正只在当前工程声音参数和交付范围完全匹配时参与一次输出。
 - `catalog.js` 按工程媒体 ID 保存别名、收藏、标签、虚拟目录及场次时间元数据。磁盘工程换 ID 时同步重映射。每页显示 80 项，全选跨页。现场时间按本机时区和分段修改时间估算，不等于源流时码。
 - 新版录制服务启用重连、封装清单与托管。每次重连更换文件前缀。清单只记录会话摘要、批次、文件名和大小。网页在本机保存上次接管凭据，工程只记场次和进度。重开后验证会话并从 `captureLog` 继续。仅允许读取本机清单内已完成且大小相符的分段。托管为显式选项，最长 12 小时。退出服务后不会自动重启录制。
-- 在 `轻剪` 目录运行 `python3 build.py`、`python3 tests/service.py`、`node tests/workflow.cjs`、`node tests/recovery.cjs`。语音转写和直播测试使用本机模拟服务，不需要真实密钥。浏览器测试需要 Playwright 与 Chrome，声音测试需要 FFmpeg。升级安装包后运行 `python3 tests/installers.py`。
+- 在 `轻剪` 目录运行 `python3 build.py`、`python3 tests/service.py`、`node tests/workflow.cjs`、`node tests/recovery.cjs`、`node tests/multistream.cjs` 和 `node tests/timecode.cjs`。语音转写和直播测试使用本机模拟服务，不需要真实密钥。浏览器测试需要 Playwright 与 Chrome，声音测试需要 FFmpeg。升级安装包后运行 `python3 tests/installers.py`。
 
 ## 1. 从源码启动
 
@@ -177,11 +183,11 @@ curl -sS -D - -o /dev/null -r 0-15 http://127.0.0.1:19372/assets/waves.mp4
 - `server.py` 只监听 127.0.0.1:19372。页面发起录制后，`live.js` 通过 POST `/api/live` 请求检查、开始、查询、取段和停止。本机同源入口直接连接。单文件版或 HTTPS 网站首次录制时打开本机 `pair.html`。浏览器可能要求允许弹窗和本机网络访问。
 - 拉流历史保存在当前浏览器同源的 `localStorage` 中，键名为 `qcut.liveHistory.v1`，在各工程间共享。勾选记住地址且服务报告第一个完整分段后，保存地址、开始时间、分段时长、去向及录制方式。完整地址精确去重，保留最近 20 条。含查询参数的地址默认不记，手动勾选会将完整地址以明文存到本机，列表隐藏参数。无存储权限时降级为页面内存。清除历史不会删除工程或媒体。录制中预选仅用于下一次打开录制表单，不向服务发送新命令。用 `node tests/live-history.cjs` 在隔离浏览器中验证。
 - 本机授权页通过 [postMessage](https://developer.mozilla.org/en-US/docs/Web/API/Window/postMessage) 验证请求窗口、显示来源，用户点击「允许连接」后通过同源 POST `/api/pair` 申请随机令牌，再由 MessageChannel 返回给请求页面。对来源为 null 的请求明确提示来源无法验证。跨源调用 `/api/live` 需要令牌和对应的 Origin。服务端最多保留 32 个授权，闲置 12 小时失效，重启服务清空。页面只在内存中保存令牌，刷新后重新授权。升级时同步更新前端与本机服务并重启。令牌和直播地址不写入工程。FFmpeg 的命令行参数包含地址，请勿分享带鉴权参数的进程信息。
-- `recorder.py` 只接收 RTMP 或 RTMPS，固定 FLV 输入与协议白名单，使用参数列表启动进程。只读 FFmpeg 完成 MP4 封装后输出的文件名。客户端须凭会话和已完成的序号取段。每次只允许一路录制。
+- `recorder.py` 只接收 RTMP 或 RTMPS，固定 FLV 输入与协议白名单，使用参数列表启动进程。只读 FFmpeg 完成 MP4 封装后输出的文件名。客户端须凭会话和已完成的序号取段。每台主机最多同时录制三路，独立管理重连、停止和分段清单。
 - 默认目录为 `~/Movies/轻剪录制/`，可用 `QJ_RECORD_DIR` 覆盖。每次生成独立目录。停止后文件继续保留，删除浏览器草稿不会删除这些原件。录制盘可用空间不足 512 MiB 时停止。超过目标时长加 45 秒仍无分段会尝试重新连接。普通录制失去网页心跳 120 秒后停止，托管录制按设定的总时长停止。
 - 目标分段时长可选 10 秒（默认）、30 秒、1 分钟、5 分钟或自定义 1 至 3600 整数秒。成功开始录制后将秒数写入 `project.segmentSeconds`，工程重开时恢复。原码模式等关键帧切段，兼容转码按目标时长强制插入关键帧。分段时长不限制录制总时长。
 - `check` 返回 `maxSegmentSeconds`。旧服务未返回该字段时，仍可使用原有 2、4、10 秒，其他时长会提示升级。更新服务后请重新打包两个平台的下载文件。长分段传输、写盘和解码期间，前端每 30 秒发送状态请求维持心跳。
-- `liveCapture` 按完成顺序导入媒体。可选仅入库或自动追加到 V1（默认）、V2。每段按目标轨道当前的末尾时间追加，目标轨道锁定时只入库。撤销与重做快照按各自的目标轨道末尾同步追加，避免撤销其他操作导致后到片段消失。拖动、导入或导出期间推迟追加。录制时请先停止并等待尾段写完，再切换工程。
+- `liveCapture` 按完成顺序导入媒体。单路可仅入库或追加到 V1、V2、V3。多路按地址顺序追加至空闲视频轨，必要时新建 V3。每段按目标轨道当前的末尾时间追加，目标轨道锁定时只入库。撤销与重做快照按各自的目标轨道末尾同步追加，避免撤销其他操作导致后到片段消失。拖动、导入或导出期间推迟追加。录制时请先停止并等待尾段写完，再切换工程。
 - 静态网站提供网页文件、内置素材、许可文件和本机环境下载包。本机服务由每位需要拉流或本地自动字幕的用户在自己的电脑运行。保持回环监听，不要将录制服务作为公共接口部署。
 
 ### 录制分段的连续播放和导出

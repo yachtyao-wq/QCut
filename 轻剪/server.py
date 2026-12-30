@@ -93,7 +93,7 @@ class Handler(SimpleHTTPRequestHandler):
             if not isinstance(data,dict):
                 raise ValueError('无效请求')
             if self.path == '/api/monitor':
-                return self.reply(recorder.monitor(data.get('stop') is True))
+                return self.reply(recorder.monitor(data.get('stop') is True, data.get('folder')))
             if self.path == '/api/profile':
                 return self.reply(speech.configure(data))
             if self.path == '/api/pair':

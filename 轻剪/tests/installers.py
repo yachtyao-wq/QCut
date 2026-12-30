@@ -30,7 +30,7 @@ def check():
     for page in ['index.html','live.js','transcription.js']:
         text = (root/page).read_text()
         for path in [win,mac]:
-            assert 'https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/'+path.name in text
+            assert 'https://github.com/yachtyao-wq/QCut/releases/latest/download/'+path.name in text
     for path in [win,mac]:
         with ZipFile(path.with_suffix('.zip')) as archive:
             assert archive.namelist() == [path.name]
@@ -70,6 +70,7 @@ def check():
         version = f'{high >> 16}.{high & 65535}.{low >> 16}'
         assert info['CFBundleVersion']==info['CFBundleShortVersionString']==version
         assert f"VERSION = '{version}'" in (root/'package_runtime.py').read_text()
+        assert f'id="homeVersion">v{version}</span>' in (root/'index.html').read_text()
         assert info['CFBundleURLTypes'][0]['CFBundleURLSchemes']==['qcut-recorder']
         archs = run(['lipo','-archs',app/'Contents/MacOS/QCut Recorder'],
                     capture_output=True,text=True,check=True).stdout.split()

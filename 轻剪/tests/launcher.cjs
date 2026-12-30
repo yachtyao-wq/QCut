@@ -39,7 +39,7 @@ async function run() {
     await p.goto(pathToFileURL(path.resolve(__dirname,'../央视频轻剪.html')).href)
     const installers = process.env.QJ_LOCAL_INSTALLERS === '1'
       ? ['downloads/qcut-windows-x64.exe','downloads/qcut-macos.pkg']
-      : ['https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/qcut-windows-x64.exe', 'https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/qcut-macos.pkg']
+      : ['https://github.com/yachtyao-wq/QCut/releases/latest/download/qcut-windows-x64.exe', 'https://github.com/yachtyao-wq/QCut/releases/latest/download/qcut-macos.pkg']
     const links = selector=>p.locator(selector).evaluateAll(nodes=>nodes.map(a=>a.getAttribute('href')))
     assert.deepEqual(await links('.runtimeLinks a[download]'),installers)
     await p.click('#demo')

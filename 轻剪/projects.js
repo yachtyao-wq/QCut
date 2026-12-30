@@ -660,6 +660,10 @@ function decodeProject(data) {
       copy.crop=c.crop.slice()
     fitFades(copy)
     if (typeof c.take==='string' && /^[a-z0-9]{1,32}$/.test(c.take)) copy.take=c.take
+    const tc=c.manualTC
+    if (tc && Number.isInteger(tc.frames) && Math.abs(tc.frames)<2**32 && Number.isFinite(tc.fps) &&
+        tc.fps>=1 && tc.fps<=120 && (!tc.drop || [30,60].some(n=>Math.abs(tc.fps-n*1000/1001)<.001)))
+      copy.manualTC={frames:tc.frames,fps:tc.fps,drop:!!tc.drop}
     if (c.audioOnly) copy.audioOnly = true
     if (c.detached) copy.detached = true
     return copy

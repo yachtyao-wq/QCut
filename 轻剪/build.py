@@ -30,14 +30,14 @@ for (const [key,data] of Object.entries(""" + json.dumps(media) + """)) {
     html = html.replace("<script>if (location.protocol === 'file:') location.replace('央视频轻剪.html')</script>", "")
     html = html.replace(
         '<script src="vendor/icons.js">',bundle+'\n<script src="vendor/icons.js">')
-    for script in ("vendor/icons.js", "vendor/mp4-muxer.js", "vendor/webm-muxer.js", "app.js", "vendor/clip-reader.js", "formats.js", "export.js", "waveforms.js", "library.js", "selection.js", "captions.js", "fonts.js", "recordings.js", "live.js", "transitions.js", "studio.js", "picture.js", "subtitles.js", "transcription.js", "sound.js", "catalog.js", "projects.js"):
+    for script in ("vendor/icons.js", "vendor/mp4-muxer.js", "vendor/webm-muxer.js", "app.js", "vendor/clip-reader.js", "formats.js", "export.js", "waveforms.js", "library.js", "selection.js", "captions.js", "fonts.js", "recordings.js", "live.js", "transitions.js", "studio.js", "timecode.js", "picture.js", "subtitles.js", "transcription.js", "sound.js", "catalog.js", "projects.js"):
         html = html.replace(f'<script src="{script}"></script>',
                             '<script>\n'+read(script)+'\n</script>')
     if local_installers:
         for name in ('qcut-windows-x64.exe', 'qcut-macos.pkg', 'SHA256SUMS.txt'):
             if not (root/'downloads'/name).is_file():
                 raise FileNotFoundError(root/'downloads'/name)
-        html = html.replace('https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/',
+        html = html.replace('https://github.com/yachtyao-wq/QCut/releases/latest/download/',
                             'downloads/')
     notices = "\n".join(read(name) for name in ("vendor/lucide-LICENSE",
                                                    "vendor/mp4-muxer-LICENSE", "vendor/webm-muxer-LICENSE", "vendor/mediabunny-LICENSE", "CREDITS.md"))

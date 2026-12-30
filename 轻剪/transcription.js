@@ -292,8 +292,8 @@ const transcription=(()=>{
     prompt.innerHTML=`<h2 id="asrInstallTitle">本地离线识别</h2>
       <p id="asrInstallReason"></p>
       <div id="asrDownloads">
-        <a download href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/qcut-windows-x64.exe">${icon('download')}Windows x64 · EXE</a>
-        <a download href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/qcut-macos.pkg">${icon('download')}macOS · PKG</a>
+        <a download href="https://github.com/yachtyao-wq/QCut/releases/latest/download/qcut-windows-x64.exe">${icon('download')}Windows x64 · EXE</a>
+        <a download href="https://github.com/yachtyao-wq/QCut/releases/latest/download/qcut-macos.pkg">${icon('download')}macOS · PKG</a>
       </div>
       <p>已安装？请启动 QCut Recorder，并允许浏览器弹窗和访问本地网络，再重试连接。</p>
       <div class="row actions"><button class="secondary">返回</button><button class="primary">重试连接</button></div>`

@@ -37,7 +37,7 @@ print(p.name,flush=True)
     with patch.object(recorder,'ROOT',folder),patch.object(recorder,'arguments',args),patch.object(recorder,'ffmpeg_path',lambda:sys.executable):
         start={'action':'start','session':'a'*32,'url':'rtmp://test.invalid/test','seconds':1,'managed':30}
         result=recorder.dispatch(start)
-        r=recorder.current
+        r=recorder.sessions[start["session"]]
         until(lambda:r.retry_at)
         assert len(r.files)==1
         recorder.dispatch({'action':'retry','session':r.session})
@@ -47,7 +47,7 @@ print(p.name,flush=True)
         until(lambda:r.closed)
         assert r.batch==2
         assert r.session not in (r.folder/'segments.jsonl').read_text()
-        recorder.current=None
+        recorder.sessions.clear()
         params=dict(session=r.session,folder=result['takeFolder'])
         (r.folder/'unfinished.mp4').write_bytes(b'partial')
         assert recorder.dispatch(dict(params,action='status'))['count']==2
@@ -63,6 +63,48 @@ print(p.name,flush=True)
             raise AssertionError('truncated')
         except ValueError:
             pass
+
+
+def simultaneous(folder):
+    script = folder/'waiting.py'
+    script.write_text('''import pathlib,signal,sys,time
+# Shell background jobs may inherit an ignored interrupt. Emulate FFmpeg.
+signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
+p=pathlib.Path(sys.argv[-1].replace('%06d','000000'))
+p.write_bytes(b'0'*1024)
+print(p.name,flush=True)
+if sys.platform=='win32':
+    sys.stdin.readline()
+else:
+    time.sleep(30)
+''')
+    def args(exe,url,seconds,transcode,prefix):
+        return [sys.executable,str(script),prefix+'-%06d.mp4']
+    def begin(i):
+        return recorder.dispatch(dict(action='start', session=str(i)*32, seconds=1,
+                                      target='V'+str(i),url='rtmp://test.invalid/'+str(i)))
+    with patch.object(recorder,'ROOT',folder),patch.object(recorder,'arguments',args),patch.object(recorder,'ffmpeg_path',lambda:sys.executable):
+        try:
+            assert recorder.dispatch({'action':'check'})['maxStreams']==3
+            rows=[begin(i) for i in (1,2,3)]
+            until(lambda:recorder.monitor()['count']==3)
+            assert len(set(r['takeFolder'] for r in rows))==3
+            try:
+                begin(4)
+                raise AssertionError('fourth stream accepted')
+            except ValueError as error:
+                assert '三路' in str(error)
+            recorder.monitor(True,rows[1]['takeFolder'])
+            until(lambda:len(recorder.monitor()['streams'])==2)
+            assert {s['target'] for s in recorder.monitor()['streams']}=={'V1','V3'}
+            begin(4)
+            until(lambda:recorder.monitor()['count']==3)
+            item=recorder.dispatch(dict(action='segment',session='2'*32,folder=rows[1]['takeFolder'],index=0))
+            assert item.parent.name==rows[1]['takeFolder']
+        finally:
+            recorder.monitor(True)
+            until(lambda:not recorder.monitor()['active'])
+            recorder.sessions.clear()
 
 
 def recognize():
@@ -128,6 +170,7 @@ def split_character():
 if __name__=='__main__':
     with tempfile.TemporaryDirectory() as tmp:
         capture(Path(tmp))
+        simultaneous(Path(tmp))
     recognize()
     split_character()
     print('断流重连、主动停止、清单恢复、异常分段隔离、转写鉴权与本机接口通过')

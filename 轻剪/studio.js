@@ -75,7 +75,8 @@ const studio = (()=>{
   }
   function trackMenu(anchor,i=trackFocus.index) {
     const items = [['video','添加视频轨',()=>addTrack('video')],['audio-lines','添加音频轨',()=>addTrack('audio')],
-      ['captions','添加字幕轨',()=>addTrack('text')]]
+      ['captions','添加字幕轨',()=>addTrack('text')],
+      ['between-vertical-start','视频轨道时码对齐',()=>timecodeAlignment.open()]]
     if (i>=4 && project.tracks[i]) items.push(['trash-2','移除空轨道 '+trackName(i),()=>removeTrack(i)])
     menu(anchor,items)
   }

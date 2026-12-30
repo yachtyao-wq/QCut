@@ -11,7 +11,7 @@
 <body class="atHome">
 <section id="home">
   <div class="homeWrap">
-    <div class="row homeTop"><div id="homeBrand"></div><div class="spacer"></div><span id="localState">正在读取本机项目…</span></div>
+    <div class="row homeTop"><div id="homeBrand"></div><span id="homeVersion">v2.3.0</span><div class="spacer"></div><span id="localState">正在读取本机项目…</span></div>
     <div class="hero">
       <h1>开始创作</h1>
       <div class="row">
@@ -27,8 +27,8 @@
         <p>两个安装包均内含 Whisper Small。离线版网页可直连公有云，无需安装。</p>
       </div>
       <div class="runtimeLinks">
-        <a href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/qcut-windows-x64.exe" download><i data-icon="download"></i><span>Windows<small>Windows 10+ · x64 · EXE</small></span></a>
-        <a href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/qcut-macos.pkg" download><i data-icon="download"></i><span>macOS<small>12+ · Apple 芯片 / Intel · PKG</small></span></a>
+        <a href="https://github.com/yachtyao-wq/QCut/releases/latest/download/qcut-windows-x64.exe" download><i data-icon="download"></i><span>Windows<small>Windows 10+ · x64 · EXE</small></span></a>
+        <a href="https://github.com/yachtyao-wq/QCut/releases/latest/download/qcut-macos.pkg" download><i data-icon="download"></i><span>macOS<small>12+ · Apple 芯片 / Intel · PKG</small></span></a>
       </div>
       <details>
         <summary>安装与启动说明</summary>
@@ -39,7 +39,7 @@
           <li>返回网页点「开始录制」，允许打开应用，核对网站来源后允许连接。未启动时从开始菜单或「应用程序」打开 QCut Recorder。</li>
           <li>2.2.1 及以上版本可点击 Mac 菜单栏「轻剪」或 Windows 任务栏通知区域图标，查看状态、启动或停止后台服务。选择「退出轻剪后台程序」可移除图标。</li>
         </ol>
-        <p>当前安装包尚无受信任的发布者签名，Mac 版未经 Apple 公证。请核实来源，若系统阻止安装，请勿关闭安全防护。<a href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/SHA256SUMS.txt" download>下载 SHA-256 校验值</a></p>
+        <p>当前安装包尚无受信任的发布者签名，Mac 版未经 Apple 公证。请核实来源，若系统阻止安装，请勿关闭安全防护。<a href="https://github.com/yachtyao-wq/QCut/releases/latest/download/SHA256SUMS.txt" download>下载 SHA-256 校验值</a></p>
       </details>
       <details class="macInstallHelp">
         <summary>Mac 安装被拦截怎么办？查看图解</summary>
@@ -178,6 +178,7 @@
 <script src="live.js"></script>
 <script src="transitions.js"></script>
 <script src="studio.js"></script>
+<script src="timecode.js"></script>
 <script src="picture.js"></script>
 <script src="subtitles.js"></script>
 <script src="transcription.js"></script>
