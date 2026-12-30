@@ -1,4 +1,5 @@
 """One-session speech profiles. Secrets stay in the loopback process."""
+import codecs
 import http.client
 import platform
 import subprocess
@@ -76,6 +77,23 @@ def offline_ready():
     return engine.is_file() and os.access(engine, os.X_OK) and weights.is_file()
 
 
+def decode_transcription(raw, duration):
+    # whisper-cli -ml can split one UTF-8 character across two JSON strings.
+    # Preserve the bytes until the next cue completes the character. Never
+    # silently discard malformed bytes or feed JSON delimiters to the decoder.
+    items = json.loads(raw.decode('utf-8', 'surrogateescape'))['transcription']
+    decoder = codecs.getincrementaldecoder('utf-8')()
+    rows = []
+    for item in items:
+        text = decoder.decode(item['text'].encode('utf-8', 'surrogateescape')).strip()
+        start = max(0, item['offsets']['from']/1000)
+        end = min(duration, item['offsets']['to']/1000)
+        if text and end > start:
+            rows.append(dict(start=start, end=end, text=text))
+    decoder.decode(b'', final=True)
+    return dict(segments=rows, text=''.join(r['text'] for r in rows))
+
+
 def offline_transcribe(wav, language, prompt, duration):
     if not offline_ready():
         raise ValueError('请安装带离线字幕模型的 QCut Recorder')
@@ -93,19 +111,15 @@ def offline_transcribe(wav, language, prompt, duration):
             subprocess.run(args, check=True, timeout=300, stdin=subprocess.DEVNULL,
                            creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            data = json.loads((Path(folder)/'result.json').read_text(encoding='utf-8'))
-            rows = []
-            for item in data['transcription']:
-                start = max(0, item['offsets']['from']/1000)
-                end = min(duration, item['offsets']['to']/1000)
-                text = item['text'].strip()
-                if text and end > start:
-                    rows.append(dict(start=start, end=end, text=text))
-            return dict(segments=rows, text=''.join(r['text'] for r in rows))
+            return decode_transcription((Path(folder)/'result.json').read_bytes(), duration)
     except subprocess.TimeoutExpired:
         raise ValueError('本地识别超时，请缩短识别范围') from None
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
-        raise ValueError('本地识别失败，请检查模型安装和可用内存') from None
+    except subprocess.CalledProcessError as error:
+        raise ValueError(f'本地识别程序异常退出（{error.returncode}），请重试当前分段') from None
+    except OSError as error:
+        raise ValueError(f'无法运行本地识别或读写临时文件（系统错误 {error.errno}）') from None
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+        raise ValueError('本地字幕分段数据无效，请重试当前分段') from None
     finally:
         worker.release()
 

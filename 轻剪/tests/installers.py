@@ -30,7 +30,7 @@ def check():
     for page in ['index.html','live.js','transcription.js']:
         text = (root/page).read_text()
         for path in [win,mac]:
-            assert 'https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/'+path.name in text
+            assert 'https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/'+path.name in text
     for path in [win,mac]:
         with ZipFile(path.with_suffix('.zip')) as archive:
             assert archive.namelist() == [path.name]

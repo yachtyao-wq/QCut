@@ -37,7 +37,7 @@ for (const [key,data] of Object.entries(""" + json.dumps(media) + """)) {
         for name in ('qcut-windows-x64.exe', 'qcut-macos.pkg', 'SHA256SUMS.txt'):
             if not (root/'downloads'/name).is_file():
                 raise FileNotFoundError(root/'downloads'/name)
-        html = html.replace('https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/',
+        html = html.replace('https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/',
                             'downloads/')
     notices = "\n".join(read(name) for name in ("vendor/lucide-LICENSE",
                                                    "vendor/mp4-muxer-LICENSE", "vendor/webm-muxer-LICENSE", "vendor/mediabunny-LICENSE", "CREDITS.md"))

@@ -48,11 +48,12 @@ const transcription=(()=>{
       url.value=fun?funUrl:''
       model.value=fun?funModel:''
       url.readOnly=model.readOnly=fun
-      for(const el of [url,model,key])el.parentElement.hidden=local
+      url.parentElement.hidden=model.parentElement.hidden=fun||local
+      key.parentElement.hidden=local
       $('#cloudPrivacy').hidden=local
       save.textContent=local?'打开本机设置':'使用此配置'
       $('#cloudHelp').innerHTML=fun?
-        '推荐 Fun-ASR-Flash，支持中文和字词时间戳，可按时间生成字幕。请在<a href="https://bailian.console.aliyun.com/" target="_blank" rel="noopener noreferrer">百炼控制台</a>选择华北 2（北京），开通模型服务并创建 API Key。下方只需填写密钥。':
+        'Fun-ASR-Flash · dashscope.aliyuncs.com<br>在<a href="https://bailian.console.aliyun.com/" target="_blank" rel="noopener noreferrer">百炼控制台</a>选择华北 2（北京），开通服务并创建密钥。':
         local?'通过 QCut Recorder 2.1 或更高版本转发请求。密钥仅保留在本机服务内存中，授权有效期 1 小时。':
         '请使用允许浏览器跨域请求的 HTTPS 语音转写接口。生成字幕需要 verbose_json 和带秒级起止时间的 segments。聊天接口不适用。'
     }
@@ -291,8 +292,8 @@ const transcription=(()=>{
     prompt.innerHTML=`<h2 id="asrInstallTitle">本地离线识别</h2>
       <p id="asrInstallReason"></p>
       <div id="asrDownloads">
-        <a download href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/qcut-windows-x64.exe">${icon('download')}Windows x64 · EXE</a>
-        <a download href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/qcut-macos.pkg">${icon('download')}macOS · PKG</a>
+        <a download href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/qcut-windows-x64.exe">${icon('download')}Windows x64 · EXE</a>
+        <a download href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/qcut-macos.pkg">${icon('download')}macOS · PKG</a>
       </div>
       <p>已安装？请启动 QCut Recorder，并允许浏览器弹窗和访问本地网络，再重试连接。</p>
       <div class="row actions"><button class="secondary">返回</button><button class="primary">重试连接</button></div>`
@@ -316,36 +317,81 @@ const transcription=(()=>{
     const ranges=[...(io?[['入出点区间',io]]:[]),...(c && !isText(c.track)?[['所选片段时段',[c.start,end(c)]]]:[]),['完整时间线',[0,duration()]]]
     const tracks=project.tracks.flatMap((t,i)=>!isText(i)&&!t.hidden&&!t.mute?[[i,trackName(i)]]:[])
     modal('自动字幕',`${direct?cloudSettings():''}<div class="formatGrid" id="asr">
-      <div class="wide" id="asrSetup"><div class="qcTools"><button id="asrOffline">本地离线识别</button><button id="asrConfig">${direct?"配置公有云 AI API":"配置 API · 本机窗口"}</button></div>
-      <select id="asrProfiles" aria-label="选择已授权的服务"></select>
-      <div class="qcTools"><button id="asrCheck">发送 1 秒测试音</button><button id="asrRevoke">移除配置</button></div>
-      <div id="asrService"  class="hint"></div></div>
-      <label>识别区间<select id="asrRange">${choices(ranges.map(([name],i)=>[i,name]),0)}</select></label>
-      <label>音频来源<select id="asrSource">${choices([['mix','可听混音'],...tracks,...(c&&source(c)?.file&&source(c).kind!=='image'?[['raw','所选片段原声（忽略静音）']]:[])],'mix')}</select></label>
-      <label>语言<select id="asrLanguage">${choices([['zh','中文'],['','自动检测'],['en','英文'],['ja','日语'],['ko','韩语']],'zh')}</select></label>
-      <label>专有词（选填）<input id="asrPrompt" type="text" maxlength="240"></label>
-      <div id="asrInfo" class="formatNote"></div>
-      <button id="asrRun" class="primary wide">确认发送并识别</button>
+      <div id="asrSetup" class="wide">
+        <div id="asrModes">
+          <button id="asrOffline">${icon('audio-lines')}<span>本地离线识别<small>音频留在本机 · 无需密钥</small></span></button>
+          <button id="asrConfig">${icon('cloud-check')}<span>在线识别<small>${direct?'配置云端 API · 可能收费':'通过本机服务配置 API'}</small></span></button>
+        </div>
+        <div id="asrOptions" hidden>
+          <select id="asrProfiles" aria-label="选择已授权的服务"></select>
+          <div class="asrConnection"><span id="asrService"></span><button id="asrCheck">发送 1 秒测试音</button></div>
+          <div class="asrFields">
+            <label>识别区间<select id="asrRange">${choices(ranges.map(([name],i)=>[i,name]),0)}</select></label>
+            <label>语言<select id="asrLanguage">${choices([['zh','中文'],['','自动检测'],['en','英文'],['ja','日语'],['ko','韩语']],'zh')}</select></label>
+          </div>
+          <details id="asrMore">
+            <summary>更多设置</summary>
+            <div class="asrFields">
+              <label>音频来源<select id="asrSource">${choices([['mix','可听混音'],...tracks,...(c&&source(c)?.file&&source(c).kind!=='image'?[['raw','所选片段原声（忽略静音）']]:[])],'mix')}</select></label>
+              <label>专有词（选填）<input id="asrPrompt" type="text" maxlength="240" placeholder="人名、地名等"></label>
+            </div>
+            <button id="asrRevoke">移除配置</button>
+          </details>
+          <div id="asrInfo"></div>
+        </div>
+      </div>
       <div id="asrProgress" class="wide" hidden>
         <div class="row"><span id="asrPhase"></span><span class="spacer"></span><strong id="asrPercent"></strong></div>
         <progress aria-label="字幕识别进度" max="100" value="0"></progress>
         <span id="asrElapsed"></span>
       </div>
-      <div id="asrStatus" class="formatNote" aria-live="polite"></div>
+      <div id="asrStatus" class="wide" role="status"></div>
       <div id="asrReview" class="wide" hidden>
-      <textarea rows="7" id="asrText" aria-label="识别结果"></textarea>
-      <select id="asrDest" aria-label="目标轨道">${choices([['new','新增字幕轨'],...subtitles.tracks()],'new')}</select>
-      <select id="asrMode" aria-label="写入方式"><option value="fill">只补空白</option><option value="replace">替换区间内未校对的整句</option></select>
-      <button id="asrApply" class="primary">写入校对后的结果</button></div>
-      <div class="hint wide">${direct?"本地识别使用 Whisper Small，无需密钥。公有云推荐百炼 Fun-ASR-Flash。":"请先启动新版 QCut Recorder。"}关闭窗口会停止后续分段，已提交的云端请求可能仍计费。</div></div>`)
+        <textarea rows="8" id="asrText" aria-label="识别结果"></textarea>
+        <div class="asrFields" id="asrTarget">
+          <label>写入轨道<select id="asrDest">${choices([['new','新增字幕轨'],...subtitles.tracks()],'new')}</select></label>
+          <label hidden>写入方式<select id="asrMode"><option value="fill">只补空白</option><option value="replace">替换区间内未校对的整句</option></select></label>
+        </div>
+        <button id="asrApply" class="primary">写入字幕轨</button>
+      </div>
+      <button id="asrRun" class="primary wide" hidden></button>
+      <button id="asrPartial" hidden>查看已识别字幕</button>
+      <button id="asrBack" hidden>返回设置</button>
+    </div>`)
     const info=$('#asrInfo'),status=$('#asrStatus'),body=$('#asrText'),go=$('#asrRun'),review=$('#asrReview')
     const bounds=()=>ranges[+$('#asrRange').value][1]
     let controller,done=[],at,service,lockedRange
     const progress=$('#asrProgress'),bar=progress.querySelector('progress')
+    const setup=$('#asrSetup'),options=$('#asrOptions'),back=$('#asrBack'),partial=$('#asrPartial')
+    const title=$('dialog h2')
+    $('#asrDest').onchange=e=>{$('#asrMode').parentElement.hidden=e.target.value==='new'}
+    function stage(name){
+      const configuring=name==='setup',running=name==='running',paused=name==='paused'
+      setup.hidden=!configuring
+      progress.hidden=configuring||name==='review'
+      review.hidden=name!=='review'||!done.length
+      go.hidden=configuring?!profile:!(running||paused)
+      go.classList.toggle('primary',!running)
+      partial.hidden=!paused||!done.length
+      back.hidden=configuring||running
+      status.classList.toggle('interrupted',paused)
+      title.textContent=configuring?'自动字幕':name==='review'?'校对字幕':'自动字幕 · '+(service.offline?'本地离线':'在线识别')
+      if(!configuring)dialog.scrollTop=0
+    }
+    back.onclick=()=>{
+      if(done.length&&!confirm('返回设置将清除尚未写入的字幕。继续吗？'))return
+      preview()
+    }
+    partial.onclick=()=>{
+      stage('review')
+      status.textContent='仅显示已完成部分。写入后将结束本次识别。'
+      present()
+      go.hidden=false
+      go.classList.remove('primary')
+    }
     function report(phase){
       const [a,b]=lockedRange
       const percent=at>=b?100:Math.min(99,Math.floor(100*(at-a)/(b-a)))
-      progress.hidden=false
       bar.value=percent
       $('#asrPhase').textContent=phase
       $('#asrPercent').textContent=percent+'%'
@@ -353,19 +399,21 @@ const transcription=(()=>{
     }
     function preview(){
       const [a,b]=bounds()
-      at=a;done=[];review.hidden=true;progress.hidden=true;status.textContent=''
+      at=a;done=[];status.textContent=''
+      options.hidden=!profile
+      stage('setup')
       const list=$('#asrProfiles')
       list.hidden=profiles.size<2
       list.innerHTML=choices(Array.from(profiles.values(),(p,i)=>[i,p.host+' · '+p.model]),Array.from(profiles.values()).indexOf(profile))
       $('#asrOffline').setAttribute('aria-pressed',String(!!profile?.offline))
       $('#asrConfig').setAttribute('aria-pressed',String(!!profile&&!profile.offline))
       $('#asrCheck').disabled=$('#asrRevoke').disabled=!profile
-      $('#asrService').textContent=profile?profile.host+' · '+profile.model:direct?'请选择本地模型或公有云服务':'未授权 · 密钥仅在本机服务内存中使用'
+      $('#asrService').textContent=profile?(profile.offline?profile.model:profile.host+' · '+profile.model):''
       go.textContent=profile?.offline?'开始本地识别':'确认发送并识别'
-      info.textContent=subtitles.stamp(a)+' — '+subtitles.stamp(b)+'\n将向 '+(profile?.host||'所选服务')+' 提交最多 '+round(b-a)+' 秒音频'+($('#asrPrompt').value?'及专有词':'')+'，可能产生费用。外部服务会收到这些数据。'
-      if(!profile)info.textContent=subtitles.stamp(a)+' — '+subtitles.stamp(b)+'\n请先选择识别方式。'
-      if(profile?.offline)info.textContent=subtitles.stamp(a)+' — '+subtitles.stamp(b)+'\n将在本机处理 '+round(b-a)+' 秒音频，无需联网，不上传音频或专有词。'
-      if($('#asrSource').value==='raw')info.textContent+='\n原声会忽略轨道静音、隐藏和音量调整，仅发送所选片段。'
+      info.textContent=subtitles.stamp(a)+' — '+subtitles.stamp(b)
+      if(profile&&!profile.offline)info.textContent+='\n将向 '+profile.host+' 发送音频'+($('#asrPrompt').value?'和专有词':'')+'，可能产生费用。'
+      if($('#asrSource').value!=='mix')info.textContent+='\n音频来源 · '+$('#asrSource').selectedOptions[0].textContent
+      if($('#asrSource').value==='raw')info.textContent+='，忽略隐藏和音量调整。'
       go.disabled=!profile||!(b>a)
     }
     $('#asrOffline').onclick=async e=>{
@@ -434,7 +482,6 @@ const transcription=(()=>{
         btn.textContent='发送 1 秒测试音'
         btn.disabled=!!controller||!profile
       }
-      if(status.isConnected&&dialog.open&&!controller)status.textContent=message
       testResult(ok,message)
     }
     for(const el of $$('#asrRange,#asrSource,#asrLanguage,#asrPrompt'))el.oninput=()=>{
@@ -445,21 +492,37 @@ const transcription=(()=>{
     dialog.addEventListener('close',()=>controller?.abort(),{once:true})
     const present=()=>{
       if(!done.length)return
-      review.hidden=false
       const timed=done.every(r=>r.len)
       body.value=timed?subtitles.serialize(done):done.map(r=>r.text).join('\n')
       $('#asrApply').disabled=!timed
+      $('#asrTarget').hidden=!timed
+      body.readOnly=!timed
+      body.scrollTop=0
       if(!timed)status.textContent+=' · 缺少有效时间戳，仅提供文稿'
+    }
+    function readCues(){
+      const {rows,errors}=subtitles.parse(body.value)
+      if(errors.length)throw Error(errors[0])
+      if(rows.some(c=>c.start<lockedRange[0]-.00051||end(c)>at+.00051))throw Error('请将时间码限制在已识别范围内')
+      if(!rows.length)throw Error('没有可写入的字幕')
+      return rows
     }
     go.onclick=async()=>{
       if(controller){controller.abort();return}
+      // Keep corrections made in the partial review when resuming.
+      if(!review.hidden&&!body.readOnly){
+        try{done=readCues()}
+        catch(e){status.classList.add('interrupted');status.textContent=e.message;return}
+      }
       const [a,b]=lockedRange=bounds(),lang=$('#asrLanguage').value,prompt=$('#asrPrompt').value,src=$('#asrSource').value
       service=profile
       const {signal}=controller=new AbortController()
       const check=()=>{if(signal.aborted||p!==project||!info.isConnected||!dialog.open)throw Error('已取消')}
       const fields=$$('#asrOffline,#asrConfig,#asrRevoke,#asrProfiles,#asrCheck,#asrRange,#asrLanguage,#asrPrompt,#asrSource')
-      fields.forEach(el=>el.disabled=true);go.textContent='取消识别';review.hidden=true
-      status.textContent=''
+      fields.forEach(el=>el.disabled=true)
+      go.textContent='停止识别'
+      stage('running')
+      status.textContent=service.offline?'':'停止后不再提交新分段，已发送的请求仍可能计费。'
       try{
         while(at<b){
           const origin=at
@@ -470,14 +533,26 @@ const transcription=(()=>{
           check()
           if(buffer && stop<b)stop=Math.min(stop,round(origin+cutPoint(buffer)))
           const windows=!buffer?[]:service.offline?localWindows(buffer,stop-origin):[[0,stop-origin]]
-          for(const [from,to] of windows){
+          while(windows.length){
+            const [from,to,depth=0]=windows.shift()
             const start=round(origin+from),finish=round(origin+to)
             at=start
-            report(service.offline?'本地识别中':'正在请求识别')
+            report(depth?'正在分段重试':service.offline?'本地识别中':'正在请求识别')
             const sound=await wav(buffer,to-from,from)
             check()
             if(!sound){at=finish;continue}
-            const res=await send(sound,lang,prompt,signal,service)
+            let res
+            try{
+              res=await send(sound,lang,prompt,signal,service)
+            }catch(error){
+              check()
+              // Recorder <= 2.2.2 reports split UTF-8 characters as a generic
+              // failure. Retry only that local window with shorter requests.
+              if(!service.offline||error.message!=='本地识别失败，请检查模型安装和可用内存'||depth>=3||to-from<4)throw error
+              const mid=round((from+to)/2)
+              windows.unshift([from,mid,depth+1],[mid,to,depth+1])
+              continue
+            }
             check()
             if(!res.segments?.length && res.text)done.push({text:res.text})
             for(const s of res.segments||[]){
@@ -490,27 +565,31 @@ const transcription=(()=>{
           at=stop
         }
         report('识别完成')
-        status.textContent=done.length?'识别完成，请检查时间码与正文。':'未检测到可用语音或字幕'
+        stage('review')
+        status.textContent=done.length?'已识别 '+done.length+' 条字幕，请核对时间码和正文。':'未检测到语音，请检查识别区间和音频来源。'
+        present()
       }catch(e){
         if(!info.isConnected||!dialog.open)return
-        report(signal.aborted?'已取消':'识别中断')
-        status.textContent=(signal.aborted?'已取消':e.message)+(service.offline?' · 可重试未完成部分。':' · 重试前请核对计费，仅重试未完成部分。')
+        stage('paused')
+        report(signal.aborted?'已停止':'识别中断')
+        status.classList.toggle('interrupted',!signal.aborted)
+        status.textContent=signal.aborted?'已保留本次进度。':e.message
+        if(service.offline&&e.message==='本地识别失败，请检查模型安装和可用内存')
+          status.textContent='当前分段仍无法识别。请更新 QCut Recorder 至 2.2.3 或更高版本。'
+        if(!service.offline)status.textContent+=' 继续前请核对云端计费。'
       }finally{
         controller=null
         if(info.isConnected&&dialog.open){
           fields.forEach(el=>el.disabled=false)
           $('#asrRange').disabled=src==='raw'
-          go.textContent=at<b?'确认从失败分段继续':'识别完成'
+          go.textContent=at<b?'从 '+subtitles.stamp(at).replace(/,000$/,'')+' 继续识别':'识别完成'
           go.disabled=at>=b
-          present()
         }
       }
     }
     $('#asrApply').onclick=()=>{
       try{
-        const {rows,errors}=subtitles.parse(body.value)
-        if(errors.length)throw Error(errors[0])
-        if(rows.some(c=>c.start<lockedRange[0]-.00051||end(c)>at+.00051))throw Error('请将时间码限制在已识别范围内')
+        const rows=readCues()
         const dest=$('#asrDest').value,mode=$('#asrMode').value
         if(dest!=='new'&&mode==='replace'){
           const n=laneClips(+dest).filter(c=>!c.reviewed&&c.start>=lockedRange[0]&&end(c)<=at).length
@@ -518,7 +597,7 @@ const transcription=(()=>{
         }
         subtitles.write(rows,dest,dest==='new'?'append':mode,[lockedRange[0],at])
         dialog.close()
-      }catch(e){status.textContent=e.message}
+      }catch(e){status.classList.add('interrupted');status.textContent=e.message}
     }
     preview()
   }

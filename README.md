@@ -16,17 +16,19 @@ python3 server.py --open
 
 本版支持工程文件夹与自动恢复素材、素材库批量操作、音视频轨整组拖动、删除后吸附、视频轨抽帧、RTMP 边录边剪、字幕多选、本机字体与批量样式、启动页、历史项目、工程文件自动保存、独立音轨、波形、淡入淡出、逐帧剪辑、自动匹配工程参数及多编码导出。只想剪视频时，用桌面版 Chrome 打开源码包内的 `央视频轻剪.html` 即可。操作说明见包内的 `USER_GUIDE.md`。
 
-## 2.2.2 本机服务控制
+## 2.2.3 自动字幕与本机服务
+
+本地识别会重新拼合模型在分句时拆开的多字节字符，避免读取字幕时中断。自动字幕窗口按识别方式、设置、进度和校对分步显示。中断后可先校对已完成的字幕，再从未完成的位置继续。新版网页兼容 2.2.2 录制服务，遇到旧版的通用识别错误时会缩短本地分段重试。云端请求不会自动重发。
 
 点击「字幕 → 自动识别 → 本地离线识别」后，网页会尝试唤起 QCut Recorder。允许浏览器打开应用，在本机窗口确认「允许本地识别」。若无法连接，弹窗提供系统安装包和重试按钮。Mac 版修复安装后未自动启动的问题，Windows 版增加启动失败提示。
 
 Mac 菜单栏和 Windows 通知区域显示轻剪服务状态，点击可启动、停止或退出。升级时自动关闭空闲的已安装服务。请先完成录制、分段导入和字幕识别。若状态无法确认，请手动退出再安装。
 
-运行 `python3 package_runtime.py` 后可用 `python3 build.py --local-installers` 将本地 HTML 的安装入口指向同级 `downloads/`，分发时请保留该目录。默认构建使用 GitHub 上 2.2.2 的下载链接。可用 `QJ_WIN_SEED` 和 `QJ_MAC_SEED` 分别指定 2.2.0 的 EXE 和 PKG，校验通过后只复用运行库、模型和许可。Windows 托盘默认用 LLVM-MinGW 编译，也可用 `QJ_ZIG` 指定 Zig 可执行文件的绝对路径。
+运行 `python3 package_runtime.py` 后可用 `python3 build.py --local-installers` 将本地 HTML 的安装入口指向同级 `downloads/`，分发时请保留该目录。默认构建使用 GitHub 上 2.2.3 的下载链接。可用 `QJ_WIN_SEED` 和 `QJ_MAC_SEED` 分别指定 2.2.0 的 EXE 和 PKG，校验通过后只复用运行库、模型和许可。Windows 托盘默认用 LLVM-MinGW 编译，也可用 `QJ_ZIG` 指定 Zig 可执行文件的绝对路径。
 
 ## 录制与离线字幕
 
-[下载单文件编辑器](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/qcut.html) · [Windows 10+ x64](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/qcut-windows-x64.exe) · [macOS 12+ 双架构](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/qcut-macos.pkg) · [SHA-256 校验值](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/SHA256SUMS.txt)
+[下载单文件编辑器](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/qcut.html) · [Windows 10+ x64](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/qcut-windows-x64.exe) · [macOS 12+ 双架构](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/qcut-macos.pkg) · [SHA-256 校验值](https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/SHA256SUMS.txt)
 
 使用 Chrome 打开编辑器，从启动页下载对应平台的安装包。升级前请先结束录制和字幕识别，等待分段导入完成。安装后运行 QCut Recorder，选「本地离线识别」并在授权页确认，音频仅在本机处理。也可从本地 HTML 直连公有云。
 

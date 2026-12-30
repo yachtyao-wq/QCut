@@ -104,9 +104,31 @@ def recognize():
                 pass
 
 
+def split_character():
+    # Reproduce whisper.cpp -ml byte boundaries without depending on a model.
+    def output(parts):
+        rows = [{'offsets': {'from': i*1000, 'to': (i+1)*1000}, 'text': value.decode('utf8','surrogateescape')}
+                for i,value in enumerate(parts)]
+        return json.dumps({'transcription': rows}, ensure_ascii=False).encode('utf8','surrogateescape')
+    for char in ('刘', 'あ', 'é', '𠮷'):
+        data = char.encode('utf8')
+        for offset in range(1, len(data)):
+            raw = output([b'A'+data[:offset], data[offset:]+b'B'])
+            result = speech.decode_transcription(raw, 1.9)
+            assert result['text'] == 'A'+char+'B'
+            assert result['segments'][1] == dict(start=1, end=1.9, text=char+'B')
+    for invalid in ([b'bad\xff'], [b'\xe5\x88'], [b'\xe5',b'x']):
+        try:
+            speech.decode_transcription(output(invalid), 2)
+        except UnicodeDecodeError:
+            continue
+        raise AssertionError('Unrecoverable corruption must not be silently discarded')
+
+
 if __name__=='__main__':
     with tempfile.TemporaryDirectory() as tmp:
         capture(Path(tmp))
     recognize()
+    split_character()
     print('断流重连、主动停止、清单恢复、异常分段隔离、转写鉴权与本机接口通过')
 

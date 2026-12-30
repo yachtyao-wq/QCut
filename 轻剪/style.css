@@ -2025,9 +2025,7 @@ dialog:has(#liveSummary) { width:min(530px,95vw) }
 #asrCloud input { width: 100%; min-width: 0; padding: 0 10px; border-radius: 5px }
 #asrCloud input:read-only { color: #b6bdc7; background: #202127 }
 #cloudPrivacy, #asrService { line-height: 1.65; overflow-wrap: anywhere; color: #b6bdc7 }
-#asrSetup .hint { margin: 0 }
-#asrStatus a { color: var(--mint) }
-#asrCloud #cloudHelp, #asr #asrStatus:not(:empty) { display: block }
+#asrCloud #cloudHelp { display: block }
 
 #asrInstall { width: min(440px, 94vw) }
 #asrTestTitle.success { color: var(--mint) }
@@ -2040,9 +2038,42 @@ dialog:has(#liveSummary) { width:min(530px,95vw) }
 }
 #asrDownloads svg { width: 16px; height: 16px }
 #asrDownloads a:is(:hover,:focus-visible) { background: #244446; text-decoration: underline }
-#asrSetup .qcTools { margin: 2px 0 }
-#asrSetup button[aria-pressed=true] {
-  color: var(--mint); background: #173e3d; box-shadow: inset 0 0 0 1px var(--mint);
-  font-weight: 600; opacity: 1;
+#asr #asrSetup, #asrOptions, #asr #asrReview { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px }
+#asrModes, .asrFields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px }
+#asrModes button {
+  display: flex; gap: 9px; min-height: 46px; border: 1px solid #ffffff12;
+  padding: 10px; font-size: 14px; border-radius: 8px; color: #edeef2;
 }
-#asrSetup button[aria-pressed=true]::before { content: '✓'; font-size: 14px }
+#asrModes button:hover { border-color: #38e3cc80; background: #293c3c }
+#asrModes svg { width: 18px; height: 18px; color: var(--mint); flex: none }
+#asrModes small { display: none; color: #b9bdc8; font-size: 12px; margin-top: 3px }
+#asrSetup:has(#asrOptions[hidden]) #asrModes button { flex-direction: column; padding: 17px 6px }
+#asrSetup:has(#asrOptions[hidden]) #asrModes small { display: block }
+#asrSetup:has(#asrOptions[hidden]) #asrModes svg { width: 24px; height: 24px }
+#asrModes button[aria-pressed=true] {
+  color: var(--mint); background: #173e3d; border-color: var(--mint); font-weight: 600; opacity: 1;
+}
+#asrModes button[aria-pressed=true] svg { display: none }
+#asrModes button[aria-pressed=true]::before { content: '✓' }
+.asrFields label { display: grid; min-width: 0; gap: 6px }
+.asrFields label:has(+ label[hidden]) { grid-column: 1/-1 }
+.asrFields :is(select,input), #asrProfiles { min-width: 0; text-overflow: ellipsis }
+.asrConnection { display: flex; gap: 8px; align-items: center; justify-content: space-between }
+#asr .asrConnection button, #asr #asrRevoke { background: transparent; font-size: 12px; color: var(--mint); padding: 0; flex: none }
+#asr #asrRevoke { color: #ff9999; margin-top: 6px }
+#asrMore summary { cursor: pointer; width: fit-content; padding: 3px 0 }
+#asrMore summary:hover { color: white }
+#asrMore .asrFields { margin-top: 10px }
+#asrInfo, #asrElapsed { font-variant-numeric: tabular-nums; color: #b9bdc8 }
+#asrInfo, #asrStatus { line-height: 1.65; overflow-wrap: anywhere; white-space: pre-line }
+#asrInfo { padding-top: 10px; border-top: 1px solid #ffffff12 }
+#asrStatus.interrupted { color: #ff9898 }
+#asr #asrRun, #asr #asrApply { min-height: 38px }
+#asrText { width: 100%; height: min(240px, 36dvh); min-height: 96px; resize: vertical; line-height: 1.6; max-height: 55dvh; font-size: 13px }
+#asrPartial[hidden] + #asrBack { grid-column: 1/-1 }
+#asr #asrBack { background: transparent; color: #c3c6cd }
+@media (max-width: 480px) {
+  #asrSetup:has(#asrOptions[hidden]) #asrModes, #asrTarget { grid-template-columns: minmax(0,1fr) }
+  #asrModes button { font-size: 13px; padding: 6px 2px; gap: 5px }
+  #asrSetup:has(#asrOptions[hidden]) #asrModes button { flex-direction: row; justify-content: flex-start; text-align: left; padding: 14px }
+}

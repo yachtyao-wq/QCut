@@ -55,8 +55,17 @@ async function test(){
     await p.waitForFunction(()=>document.querySelector('#asrPhase').textContent==='识别中断')
     const value=await p.locator('#asrProgress progress').evaluate(el=>el.value)
     assert(value>0&&value<100)
+    assert(await p.isHidden('#asrSetup'))
+    assert(await p.isHidden('#asrReview'))
+    assert(await p.isVisible('#asrPartial'))
+    assert.match(await p.innerText('#asrRun'),/继续识别/)
+    await p.click('#asrPartial')
+    assert(await p.isVisible('#asrReview'))
+    assert.match(await p.inputValue('#asrText'),/句1/)
+    await p.fill('#asrText',(await p.inputValue('#asrText')).replace('句1','校对后'))
     await p.click('#asrRun:enabled')
     await p.waitForFunction(()=>document.querySelector('#asrPercent').textContent==='100%')
+    assert.match(await p.inputValue('#asrText'),/校对后/)
     await p.click('#asrApply')
     const rows=await p.evaluate(()=>project.clips.filter(c=>!c.mid).map(c=>[c.start,c.len]))
     assert.equal(rows.length,4)
@@ -66,6 +75,25 @@ async function test(){
       assert(Math.abs(len-1)<.04)
     }
     console.log('通过入出点、裁切、变速、静音、跨段续识、进度与字幕轨定位检查',rows)
+    // Old service returns a generic error on a split UTF-8 token. The two
+    // smaller requests must preserve the full interval and timeline offset.
+    const lengths=[]
+    await p.route(base+'/api/speech',route=>{
+      const len=(route.request().postDataBuffer().length-44)/32000
+      lengths.push(len)
+      if(lengths.length===1)return route.fulfill({headers,status:400,json:{error:'本地识别失败，请检查模型安装和可用内存'}})
+      return route.fulfill({headers,json:{segments:[{start:0,end:len,text:'重试'}]}})
+    })
+    await p.evaluate(()=>{
+      Object.assign(project.clips.find(c=>c.mid),{start:48,offset:7,speed:.25,len:8})
+      project.range={in:48,out:56}
+      render();transcription.open()
+    })
+    await p.click('#asrRun')
+    await p.waitForSelector('#asrReview:not([hidden])')
+    assert.deepEqual(lengths,[8,4,4])
+    assert.deepEqual(await p.evaluate(()=>subtitles.parse($('#asrText').value).rows.map(c=>[c.start,c.len])),[[48,4],[52,4]])
+    console.log('通过旧服务自动重试与时间码检查')
   }finally{await browser.close();fs.rmSync(tmp,{recursive:true,force:true})}
 }
 test().catch(e=>{console.error(e);process.exitCode=1})

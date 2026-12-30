@@ -12,7 +12,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 from PIL import Image, ImageDraw
 
-VERSION = '2.2.2'
+VERSION = '2.2.3'
 SRC = Path(__file__).resolve().parent / 'installer'
 
 

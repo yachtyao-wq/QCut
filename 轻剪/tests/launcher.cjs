@@ -39,7 +39,7 @@ async function run() {
     await p.goto(pathToFileURL(path.resolve(__dirname,'../央视频轻剪.html')).href)
     const installers = process.env.QJ_LOCAL_INSTALLERS === '1'
       ? ['downloads/qcut-windows-x64.exe','downloads/qcut-macos.pkg']
-      : ['https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/qcut-windows-x64.exe', 'https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/qcut-macos.pkg']
+      : ['https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/qcut-windows-x64.exe', 'https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/qcut-macos.pkg']
     const links = selector=>p.locator(selector).evaluateAll(nodes=>nodes.map(a=>a.getAttribute('href')))
     assert.deepEqual(await links('.runtimeLinks a[download]'),installers)
     await p.click('#demo')
@@ -47,7 +47,9 @@ async function run() {
     await p.evaluate(()=>transcription.open())
     assert.deepEqual(await links('#asr a[download]'),[])
     assert.equal(await p.locator('#asrSetup [aria-pressed=true]').count(),0)
-    await p.fill('#asrPrompt','保持输入')
+    assert(await p.isHidden('#asrRange'))
+    assert(await p.isHidden('#asrRun'))
+    assert(await p.isHidden('#asrCheck'))
     let modelReady=true
     await p.context().route(base+'/api/offline-status',route=>route.fulfill({
       headers:{'Access-Control-Allow-Origin':'*'},json:{offline:modelReady}
@@ -75,7 +77,10 @@ async function run() {
     await p.waitForSelector('#asrCheck:enabled')
     assert.match(await p.innerText('#asrService'),/Whisper Small/)
     assert.equal(await p.locator('#asrSetup [aria-pressed=true]').getAttribute('id'),'asrOffline')
-    assert.equal(await p.inputValue('#asrPrompt'),'保持输入')
+    assert(await p.isVisible('#asrRange'))
+    assert(await p.isHidden('#asrPrompt'))
+    await p.click('#asrMore summary')
+    await p.fill('#asrPrompt','保持输入')
     let testOk=true
     await p.route(base+'/api/speech',route=>route.fulfill({
       status:testOk?200:400,headers:{'Access-Control-Allow-Origin':'*'},

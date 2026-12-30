@@ -22,8 +22,8 @@ const liveCapture = (() => {
     if (!desktop) return '<div id="runtimeHelp" class="runtimeHelp" hidden>手机端暂不支持本机拉流录制。请在电脑上打开央视频轻剪，安装 Windows 或 macOS 录制环境。</div>'
     const mac = /Mac/i.test(platform)
     const link = isMac=>isMac ?
-      '<a download href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/qcut-macos.pkg">macOS · PKG</a>' :
-      '<a download href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.2/qcut-windows-x64.exe">Windows · EXE</a>'
+      '<a download href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/qcut-macos.pkg">macOS · PKG</a>' :
+      '<a download href="https://github.com/yachtyao-wq/QCut/releases/download/v2.2.3/qcut-windows-x64.exe">Windows · EXE</a>'
     return `<div id="runtimeHelp" class="runtimeHelp" hidden>
       <strong>拉流录制与本地离线字幕需要本机服务</strong>
       <p>导入素材、剪辑、手动添加字幕和导出视频均无需安装。</p>
